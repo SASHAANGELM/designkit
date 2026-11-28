@@ -78,7 +78,7 @@ program
     for (const path of result.skipped) console.log(`  Kept ${path}`);
     if (result.skipped.includes("package.json")) {
       console.log(
-        "Install the Designkit tarball in this project if needed. Run npx designkit setup, then npx designkit check.",
+        "Install @sashaangelm/designkit in this project if needed. Run npx designkit setup, then npx designkit check.",
       );
     } else {
       console.log(

@@ -7,7 +7,7 @@ Run the CLI from the design project root using the executable installed from the
 Default-export an app component from `designkit.root.tsx`. Inside its single `<Root>`, declare projects, pages, and artboards with JSX. Projects and pages take `id` and `name` props. An artboard also takes positive integer `width` and `height` in CSS pixels. Optional `background` accepts a CSS background value, and `x` and `y` set Studio canvas coordinates.
 
 ```tsx
-import { Frame, Page, Project, Root, Stack, Text } from "designkit";
+import { Frame, Page, Project, Root, Stack, Text } from "@sashaangelm/designkit";
 
 export default function App() {
   return (
@@ -63,7 +63,7 @@ Project IDs are unique in the root. Page IDs are unique in their project. Artboa
 Optionally add `designkit.config.ts` with a default-exported object. All paths are relative to the project root. Restart Studio after changing this file.
 
 ```ts
-import type { ProjectConfig } from "designkit";
+import type { ProjectConfig } from "@sashaangelm/designkit";
 
 export default {
   entry: "designkit.root.tsx",

@@ -1,5 +1,5 @@
 {
-  "name": "create-designkit",
+  "name": "@sashaangelm/create-designkit",
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
@@ -15,10 +15,19 @@
     "create-designkit": "./dist/index.js"
   },
   "dependencies": {
-    "designkit": "workspace:*"
+    "@sashaangelm/designkit": "workspace:*"
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"
+  },
+  "description": "Scaffold a Designkit design project.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SASHAANGELM/designkit.git",
+    "directory": "packages/create-designkit"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

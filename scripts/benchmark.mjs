@@ -28,7 +28,7 @@ try {
     await writeFile(
       join(project, "designkit.root.tsx"),
       `
-      import { Root, Project, Page, Frame } from 'designkit';
+      import { Root, Project, Page, Frame } from '@sashaangelm/designkit';
       export default function App() {
         return <Root><Project id="benchmark" name="Benchmark"><Page id="bench" name="Frames">
           {Array.from({ length: ${count} }, (_, n) => (

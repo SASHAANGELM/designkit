@@ -232,7 +232,7 @@ test("updates Studio discovery on source edits, additions and deletions", async 
       const added = join(project, "designs/new.design.tsx");
       await writeFile(
         added,
-        `import { Page } from 'designkit'; export default function NewPage() { return <Page id="new" name="Second page" />; }`,
+        `import { Page } from '@sashaangelm/designkit'; export default function NewPage() { return <Page id="new" name="Second page" />; }`,
       );
       const rootPath = join(project, "designkit.root.tsx");
       const root = await readFile(rootPath, "utf8");

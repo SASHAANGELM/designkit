@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Frame, Page, Stack, Text } from "designkit";
+import { Frame, Page, Stack, Text } from "@sashaangelm/designkit";
 import orbit from "../assets/orbit.svg";
 import "../styles/social.css";
 

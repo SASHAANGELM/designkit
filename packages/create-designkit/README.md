@@ -1,12 +1,13 @@
-# create-designkit
+# @sashaangelm/create-designkit
 
-Create a stand-alone Designkit project in a new or empty directory. Node 22.17 or newer is required.
-
-For the local release candidate, install both packed packages in a launcher directory:
+Create a Designkit project with a React and CSS starter, local assets, and scripts for Studio and image export. Use Node.js 22.17 or newer.
 
 ```sh
-npm install --no-save /path/to/designkit-0.1.0.tgz /path/to/create-designkit-0.1.0.tgz
-npx create-designkit ../my-designs
+npm create @sashaangelm/designkit@latest my-designs
+cd my-designs
+npm install
+npm run setup
+npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
-Open the generated project's README for installation, browser setup, and export commands. Run `designkit init` from an existing project to add missing starter files.
+Use a new or empty directory. The export writes `output/field-notes/social/launch@2x.png`. Run `npm run studio` to preview and edit the design in your code editor. [Designkit documentation](https://github.com/SASHAANGELM/designkit#readme)

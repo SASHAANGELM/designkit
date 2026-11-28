@@ -13,6 +13,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { scaffoldProject } from "../packages/designkit/src/scaffold.js";
 
+const sdkManifest = new URL(
+  "../packages/designkit/package.json",
+  import.meta.url,
+);
+
 let scratch: string;
 
 beforeEach(async () => {
@@ -48,12 +53,13 @@ test("creates a self-contained starter project in a new directory", async () => 
   expect(await readFile(join(project, ".gitignore"), "utf8")).toContain(
     "output/",
   );
+  const { name, version } = JSON.parse(await readFile(sdkManifest, "utf8"));
   expect(
     JSON.parse(await readFile(join(project, "package.json"), "utf8")),
   ).toMatchObject({
     private: true,
     scripts: { studio: "designkit studio", export: "designkit export" },
-    dependencies: { designkit: "0.1.0" },
+    dependencies: { [name]: version },
   });
   expect(
     (

@@ -1,6 +1,6 @@
 # Technical design
 
-This document describes the MVP design baseline. See [the SDK reference](SDK.md) for the public interface and [implementation decisions](DECISIONS.md) for verification and deviations. Designkit is a working name.
+This document describes the MVP design baseline. See [the SDK reference](SDK.md) for the public interface and [implementation decisions](DECISIONS.md) for verification and deviations. The npm packages are `@sashaangelm/designkit` and `@sashaangelm/create-designkit`.
 
 ## Architecture
 

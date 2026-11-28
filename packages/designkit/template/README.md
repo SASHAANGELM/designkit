@@ -2,14 +2,10 @@
 
 Node 22.17 or newer is required. Install dependencies and run the browser setup once. The sample uses a bundled font and SVG and can render offline after setup.
 
-For a local preview release, install the supplied framework tarball from this directory:
-
 ```sh
-npm install /absolute/path/to/designkit-0.1.0.tgz
+npm install
 npm run setup
 ```
-
-When the matching framework release is available through your package registry, use `npm install` in place of the tarball command.
 
 ```sh
 npm run list -- --json

@@ -1,4 +1,4 @@
-import type { ProjectConfig } from "designkit";
+import type { ProjectConfig } from "@sashaangelm/designkit";
 
 export default {
   entry: "designkit.root.tsx",

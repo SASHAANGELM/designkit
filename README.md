@@ -6,37 +6,20 @@ Make social posts, banners, and other graphics with React and CSS, and keep the 
 
 ## Start a new design project
 
-You'll need Git to clone the repository, Node.js 22.17 or newer (including npm), and pnpm 12.14.0 to build Designkit.
+You'll need Node.js 22.17 or newer and npm. Once version 0.1.0 is published to npm, run these commands from the folder where you want to create your project. To try a local build before publication, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
 
-This release candidate is distributed as a local package archive. The `designkit` name on the public npm registry belongs to a different project, so use the archive built below.
-
-### 1. Build Designkit
-
-If you already have this repository on your machine, open a terminal in its root and start at `pnpm install`.
+### 1. Create and set up your project
 
 ```sh
-git clone https://github.com/SASHAANGELM/designkit.git
-cd designkit
-pnpm install --frozen-lockfile
-pnpm build
-```
-
-### 2. Create and set up your project
-
-From the Designkit repository root, run the following commands. They create a sibling folder called `my-designs` and save a copy of the built package in that project's `.designkit/` directory. Use a new or empty folder for your project.
-
-```sh
-node packages/create-designkit/dist/index.js ../my-designs
-mkdir ../my-designs/.designkit
-npm pack ./packages/designkit --pack-destination ../my-designs/.designkit
-cd ../my-designs
-npm install ./.designkit/designkit-0.1.0.tgz
+npm create @sashaangelm/designkit@latest my-designs
+cd my-designs
+npm install
 npm run setup
 ```
 
 `npm run setup` installs the version of Chromium that Designkit uses to render images. Run the remaining project commands from `my-designs`.
 
-### 3. Export your first image
+### 2. Export your first image
 
 ```sh
 npm run export -- --frame field-notes/social/launch --scale 2
@@ -44,7 +27,7 @@ npm run export -- --frame field-notes/social/launch --scale 2
 
 Open `output/field-notes/social/launch@2x.png` to see the result. The starter frame is 1080 × 1080 pixels, so exporting at 2× produces a 2160 × 2160 image. Add `--overwrite` when you're ready to replace that file.
 
-### 4. Make it your own
+### 3. Make it your own
 
 Run `npm run studio` to open the local preview. If your browser stays closed, open the URL printed in the terminal. In your editor, open `designs/social.design.tsx`, change the “Make room for ideas.” headline, and save. The preview updates automatically. Edit `styles/social.css` to change the colors or layout. Press Ctrl+C to stop Studio.
 
@@ -64,7 +47,7 @@ Run `npm run list` to find frame IDs and `npm run check` to validate your design
 A **project** groups pages, a **page** groups related designs, and a **frame** is a fixed-size canvas you can export as an image. The default component in `designkit.root.tsx` declares the hierarchy. This example shows a complete entry with one project. In the starter, add the new `<Project>` inside its existing `<Root>`.
 
 ```tsx
-import { Frame, Page, Project, Root } from "designkit";
+import { Frame, Page, Project, Root } from "@sashaangelm/designkit";
 
 export default function App() {
   return (
@@ -95,9 +78,11 @@ Export it with `npm run export -- --frame newsletter/announcements/banner`. You 
 
 ![Starter design showing orbital artwork and the headline “Make room for ideas.”](tests/fixtures/social-launch-linux.png)
 
-If you want to explore before creating a project, build Designkit as shown above, then run these commands from the repository root.
+From a clone of this repository, run these commands with Node.js 22.17 or newer and pnpm 12.14.0.
 
 ```sh
+pnpm install --frozen-lockfile
+pnpm build
 cd examples/basic
 node ../../packages/designkit/dist/cli.js setup
 node ../../packages/designkit/dist/cli.js export --frame field-notes/social/launch --scale 2
@@ -108,9 +93,10 @@ The image appears at `examples/basic/output/field-notes/social/launch@2x.png`.
 
 ## Add Designkit to an existing React project
 
-From your React project's root, install the local `designkit-0.1.0.tgz` package with `npm install /absolute/path/to/designkit-0.1.0.tgz`, then run:
+From your React project's root, install Designkit and initialize it.
 
 ```sh
+npm install @sashaangelm/designkit
 npx designkit init
 npx designkit setup
 npx designkit check
@@ -120,7 +106,7 @@ npx designkit check
 
 ## Troubleshooting and reference
 
-- **Chromium reports missing libraries on Linux.** From the Designkit repository root, run `pnpm --filter designkit exec playwright install-deps chromium`. [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)
+- **Chromium reports missing libraries on Linux.** From the Designkit repository root, run `pnpm --filter @sashaangelm/designkit exec playwright install-deps chromium`. [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)
 - **A frame ID is hard to find.** Run `npm run list -- --json` in a generated project to see the selectors and their source files.
 - **Working on Designkit itself?** From the repository root, run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`. Run `node scripts/benchmark.mjs` after building to measure 1, 10, and 100 frame exports on your machine. [Technical design](docs/TECHNICAL_DESIGN.md) · [Requirements](docs/PRD.md) · [Milestone tasks](docs/tasks/README.md) · [Implementation decisions](docs/DECISIONS.md)
 

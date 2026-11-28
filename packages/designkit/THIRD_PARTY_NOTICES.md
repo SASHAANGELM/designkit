@@ -20,7 +20,7 @@ The workspace and authoring tools also use TypeScript 5.9.3 (Apache-2.0), ESLint
 
 ## Installed dependencies and native components
 
-The installed production JavaScript dependency tree includes MIT, Apache-2.0, MPL-2.0, ISC, and BSD-3-Clause software. On every supported package target, consult the platform's actual resolved tree and its shipped notices. The current target's JavaScript inventory is available from `pnpm --filter designkit licenses list --prod`, with additional notices in the optional native packages selected by the package manager.
+The installed production JavaScript dependency tree includes MIT, Apache-2.0, MPL-2.0, ISC, and BSD-3-Clause software. On every supported package target, consult the platform's actual resolved tree and its shipped notices. The current target's JavaScript inventory is available from `pnpm --filter @sashaangelm/designkit licenses list --prod`, with additional notices in the optional native packages selected by the package manager.
 
 Among the native packages checked on Darwin arm64, the Rolldown 1.3.4 binding uses MIT, the Lightning CSS 1.33.0 package and its matching native binding use MPL-2.0, and the Sharp 0.35.5 binding uses Apache-2.0. The Sharp libvips bundle `@img/sharp-libvips-darwin-arm64@1.3.4` identifies as LGPL-3.0-or-later and includes libvips 8.18.7 plus platform-specific libraries. The bundle includes a licensing table in its README and the component versions in `versions.json`. [Rolldown](https://github.com/rolldown/rolldown) · [Lightning CSS](https://github.com/parcel-bundler/lightningcss) · [Sharp libvips](https://github.com/lovell/sharp-libvips)
 

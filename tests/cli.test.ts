@@ -219,7 +219,7 @@ test("exports successful presets in a partial batch and blocks off-origin assets
     await writeFile(
       join(project, "designkit.root.tsx"),
       `
-      import { Root, Project, Page, Frame } from 'designkit';
+      import { Root, Project, Page, Frame } from '@sashaangelm/designkit';
       export default function App() {
         return <Root><Project id="test" name="Test"><Page id="cases" name="Batch cases">
           <Frame id="valid" name="Valid" width={120} height={100}
@@ -305,7 +305,7 @@ test("scopes repeated page and frame IDs by project in a custom entry", async ()
     join(project, "My App.tsx"),
     `
     import { useState } from 'react';
-    import { Root, Project, Page, Frame } from 'designkit';
+    import { Root, Project, Page, Frame } from '@sashaangelm/designkit';
 
     function Artwork() {
       throw new Error("Unselected artwork should never mount");
@@ -363,7 +363,7 @@ test("reports duplicate IDs within their own scopes", async () => {
   await writeFile(
     join(project, "designkit.root.tsx"),
     `
-    import { Root, Project, Page, Frame } from 'designkit';
+    import { Root, Project, Page, Frame } from '@sashaangelm/designkit';
     export default function App() {
       return <Root>
         <Project id="duplicate" name="First" />

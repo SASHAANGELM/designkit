@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { scaffoldProject } from "designkit/scaffold";
+import { scaffoldProject } from "@sashaangelm/designkit/scaffold";
 
 function help() {
   console.log("Usage: create-designkit <directory>");

@@ -187,7 +187,7 @@ importers:
 
   examples/basic:
     dependencies:
-      designkit:
+      '@sashaangelm/designkit':
         specifier: workspace:*
         version: link:../../packages/designkit
       react:
@@ -206,7 +206,7 @@ importers:
 
   packages/create-designkit:
     dependencies:
-      designkit:
+      '@sashaangelm/designkit':
         specifier: workspace:*
         version: link:../designkit
 

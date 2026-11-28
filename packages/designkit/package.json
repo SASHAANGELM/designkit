@@ -1,5 +1,5 @@
 {
-  "name": "designkit",
+  "name": "@sashaangelm/designkit",
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
@@ -46,5 +46,14 @@
   },
   "bin": {
     "designkit": "./dist/cli.js"
+  },
+  "description": "Create graphics with React and CSS and export images from the command line.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SASHAANGELM/designkit.git",
+    "directory": "packages/designkit"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

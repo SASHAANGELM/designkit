@@ -20,7 +20,7 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - if: runner.os == 'Linux'
-        run: pnpm --filter designkit exec playwright install-deps chromium
+        run: pnpm --filter @sashaangelm/designkit exec playwright install-deps chromium
       - run: node packages/designkit/dist/cli.js setup
       - run: pnpm test
       - name: Verify packed packages outside the workspace
@@ -33,10 +33,17 @@ jobs:
           New-Item -Path $packs -ItemType Directory -Force | Out-Null
           pnpm --dir packages/designkit pack --pack-destination $packs
           pnpm --dir packages/create-designkit pack --pack-destination $packs
-          $sdk = Join-Path $packs "designkit-0.1.0.tgz"
-          $create = Join-Path $packs "create-designkit-0.1.0.tgz"
+          $sdkVersion = (Get-Content packages/designkit/package.json -Raw | ConvertFrom-Json).version
+          $createVersion = (Get-Content packages/create-designkit/package.json -Raw | ConvertFrom-Json).version
+          $sdk = Join-Path $packs "sashaangelm-designkit-$sdkVersion.tgz"
+          $create = Join-Path $packs "sashaangelm-create-designkit-$createVersion.tgz"
           npm install --no-audit --no-fund --prefix $tools $sdk $create
-          node (Join-Path $tools "node_modules/create-designkit/dist/index.js") $example
+          Push-Location $tools
+          try {
+            npm create --offline @sashaangelm/designkit $example
+          } finally {
+            Pop-Location
+          }
           Push-Location $example
           try {
             npm install --no-audit --no-fund $sdk

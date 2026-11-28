@@ -1,4 +1,4 @@
-import { Frame, Page, Project, Root, Stack } from "designkit";
+import { Frame, Page, Project, Root, Stack } from "@sashaangelm/designkit";
 import SocialPage from "./designs/social.design.js";
 
 export default function App() {
