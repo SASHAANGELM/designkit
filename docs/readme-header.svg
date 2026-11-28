@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="324" viewBox="0 0 768 324" role="img" aria-labelledby="title description">
+  <title id="title">Designkit</title>
+  <desc id="description">Design with code. Export anywhere. A local-first, open-source design framework for developers and AI agents.</desc>
+  <style>
+    :root {
+      --background: #f8f8f8;
+      --border: #dedede;
+      --text: #141414;
+      --muted: #555;
+      --accent: #8350ff;
+      --code: #eeeeef;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #161b22;
+        --border: #3d444d;
+        --text: #f0f6fc;
+        --muted: #b1bac4;
+        --accent: #b497ff;
+        --code: #262c36;
+      }
+    }
+    text {
+      fill: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    }
+    .card { fill: var(--background); stroke: var(--border); }
+    .icon { fill: none; stroke: var(--accent); }
+    .description { fill: var(--muted); }
+    .badge { fill: none; stroke: var(--border); }
+    .command-background { fill: var(--code); }
+    .command { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  </style>
+
+  <rect class="card" x="0.5" y="0.5" width="767" height="323" rx="16"/>
+  <path class="icon" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+    d="M376 28h16l5 6v2h-26v-2z M372 41h24 M374 46h20"/>
+
+  <g text-anchor="middle">
+    <text x="384" y="90" font-size="24" font-weight="700">Designkit</text>
+    <text x="384" y="129" font-size="20" font-weight="600">Design with code. Export anywhere.</text>
+    <text class="description" x="384" y="168" font-size="16">
+      <tspan x="384">A local-first, open-source design framework for developers and AI agents. Create visual assets with</tspan>
+      <tspan x="384" dy="26">React, preview them in Studio, and export them from your terminal.</tspan>
+    </text>
+
+    <g font-size="12">
+      <rect class="badge" x="208.5" y="213.5" width="42" height="25" rx="8"/>
+      <text x="229.5" y="230">React</text>
+      <rect class="badge" x="259.5" y="213.5" width="70" height="25" rx="8"/>
+      <text x="294.5" y="230">TypeScript</text>
+      <rect class="badge" x="338.5" y="213.5" width="68" height="25" rx="8"/>
+      <text x="372.5" y="230">Local-first</text>
+      <rect class="badge" x="415.5" y="213.5" width="77" height="25" rx="8"/>
+      <text x="454" y="230">MIT License</text>
+      <rect class="badge" x="501.5" y="213.5" width="58" height="25" rx="8"/>
+      <text x="530.5" y="230">AI-ready</text>
+    </g>
+
+    <rect class="command-background" x="227" y="267" width="314" height="22" rx="4"/>
+    <text class="command" x="384" y="283" font-size="15">pnpm install --frozen-lockfile</text>
+  </g>
+</svg>
