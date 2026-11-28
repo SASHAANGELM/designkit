@@ -1,0 +1,53 @@
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../assets/space-grotesk-latin-700-normal.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+.launch-card {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 72px;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 68px;
+  background: #142b27;
+  color: #e6f6d6;
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 700;
+}
+
+.launch-badge {
+  display: grid;
+  place-items: center;
+  border: 2px solid #a9d595;
+  border-radius: 100px;
+  font-size: 22px;
+  letter-spacing: 0.18em;
+}
+
+.launch-edition,
+.launch-caption {
+  color: #a9d595;
+  font-size: 28px;
+}
+
+.launch-card h1 {
+  margin: 0;
+  font-size: 144px;
+  line-height: 0.88;
+  letter-spacing: -0.085em;
+}
+
+.launch-orbit {
+  position: absolute;
+  z-index: -1;
+  top: 112px;
+  right: -124px;
+  width: 850px;
+  height: 720px;
+}

@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+import { Command, InvalidArgumentError } from "commander";
+import { launchBrowser, setupBrowser } from "./browser.js";
+import { exportProject, inspectProject } from "./exporter.js";
+import { loadProject } from "./project.js";
+import type { Diagnostic } from "./render-types.js";
+import { scaffoldProject } from "./scaffold.js";
+import { resolvePreset, validateSelection } from "./selection.js";
+import type { ExportOptions } from "./selection.js";
+import { openBrowser, startStudio } from "./studio-server.js";
+
+const args = process.argv.slice(2);
+const json =
+  args.includes("--json") &&
+  !args.some((arg) => ["-h", "--help", "-V", "--version"].includes(arg));
+const writeReport = process.stdout.write.bind(process.stdout);
+if (json) process.stdout.write = process.stderr.write.bind(process.stderr);
+
+function report(
+  command: string,
+  result: { errors: Diagnostic[] },
+  code = result.errors.length ? 1 : 0,
+) {
+  if (json) {
+    writeReport(
+      JSON.stringify({ version: 1, command, ok: code === 0, ...result }) + "\n",
+    );
+  } else {
+    for (const error of result.errors) {
+      const location = [error.source, error.selector].filter(Boolean).join(" ");
+      console.error(
+        `[${error.code}]${location ? " " + location + ":" : ""} ${error.message}`,
+      );
+    }
+  }
+  process.exitCode = code;
+}
+
+const program = new Command();
+let parserError = "";
+program
+  .name("designkit")
+  .description("Render React designs locally")
+  .version("0.1.0")
+  .exitOverride()
+  .configureOutput({
+    writeErr: (message) => {
+      parserError += message;
+      if (!json) process.stderr.write(message);
+    },
+  });
+
+function numeric(value: string) {
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value))
+    throw new InvalidArgumentError("Expected a number.");
+  return Number(value);
+}
+
+function format(value: string) {
+  if (value === "png" || value === "jpeg" || value === "webp") return value;
+  throw new InvalidArgumentError("Use png, jpeg, or webp.");
+}
+
+program
+  .command("setup")
+  .description("Install pinned Chromium")
+  .action(setupBrowser);
+
+program
+  .command("init")
+  .description(
+    "Add an example and missing Designkit files to the current project",
+  )
+  .action(async () => {
+    const result = await scaffoldProject(process.cwd(), { mode: "init" });
+    console.log(`Designkit project: ${result.root}`);
+    for (const path of result.created) console.log(`  Added ${path}`);
+    for (const path of result.skipped) console.log(`  Kept ${path}`);
+    if (result.skipped.includes("package.json")) {
+      console.log(
+        "Install the Designkit tarball in this project if needed. Run npx designkit setup, then npx designkit check.",
+      );
+    } else {
+      console.log(
+        "Install the Designkit tarball, then run npm run setup and npm run check.",
+      );
+    }
+  });
+
+program
+  .command("studio")
+  .description("Open the local read-only Studio")
+  .option("--port <port>", "Local port", (value) => {
+    const port = numeric(value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new InvalidArgumentError("Use an integer port from 1 to 65535.");
+    }
+    return port;
+  })
+  .option("--no-open", "Print the Studio URL without opening a browser")
+  .action(async ({ port, open }) => {
+    const { server, origin } = await startStudio(process.cwd(), port);
+    console.log(`Designkit Studio: ${origin}`);
+    const close = async () => {
+      process.off("SIGINT", close);
+      process.off("SIGTERM", close);
+      await server.close();
+    };
+    process.once("SIGINT", close);
+    process.once("SIGTERM", close);
+    if (open) openBrowser(origin);
+  });
+
+for (const command of ["list", "check"]) {
+  program
+    .command(command)
+    .option("--json", "Output a JSON report")
+    .action(async () => {
+      const result = await inspectProject(process.cwd(), command === "check");
+      if (!json)
+        for (const page of result.pages) {
+          console.log(`${page.name} (${page.source})`);
+          for (const root of page.frames) {
+            console.log(
+              `  ${page.id}/${root.id}  ${root.width}×${root.height}`,
+            );
+            for (const nested of root.nested ?? [])
+              console.log(
+                `    ${page.id}/${root.id}/${nested.id}  ${nested.width}×${nested.height}`,
+              );
+          }
+        }
+      report(command, result);
+    });
+}
+
+program
+  .command("doctor")
+  .option("--json", "Output a JSON report")
+  .action(async () => {
+    const errors: Diagnostic[] = [];
+    let chromium: string | null = null;
+    try {
+      const browser = await launchBrowser();
+      try {
+        chromium = browser.version();
+      } finally {
+        await browser.close();
+      }
+    } catch (error) {
+      errors.push({
+        code: "BROWSER_UNAVAILABLE",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    const result = {
+      node: process.version,
+      chromium,
+      platform: process.platform,
+      arch: process.arch,
+      errors,
+    };
+    if (!json)
+      console.log(
+        `Node ${result.node} • ${result.platform}/${result.arch} • Chromium ${chromium ?? "unavailable"}`,
+      );
+    report("doctor", result);
+  });
+
+program
+  .command("export")
+  .description("Export designs to image files")
+  .option("--all", "Export the default batch")
+  .option("--page <id>", "Export one page")
+  .option(
+    "--frame <selector>",
+    "Export a frame (repeatable)",
+    (value, previous: string[]) => [...previous, value],
+    [],
+  )
+  .option("--format <format>", "png, jpeg, or webp", format)
+  .option("--scale <scale>", "Device pixel ratio", numeric)
+  .option("--quality <quality>", "JPEG or WebP quality", numeric)
+  .option("--transparent", "Preserve alpha for PNG/WebP")
+  .option("--no-transparent", "Composite against white")
+  .option("--overwrite", "Replace existing exports")
+  .option("--json", "Output a JSON report")
+  .action(async (options: ExportOptions) => {
+    const project = process.cwd();
+    try {
+      validateSelection(options);
+    } catch (error) {
+      report(
+        "export",
+        {
+          errors: [
+            { code: "INVALID_USAGE", message: (error as Error).message },
+          ],
+        },
+        2,
+      );
+      return;
+    }
+    const config = await loadProject(project);
+    try {
+      resolvePreset(options, config.export);
+    } catch (error) {
+      report(
+        "export",
+        {
+          errors: [
+            { code: "INVALID_USAGE", message: (error as Error).message },
+          ],
+        },
+        2,
+      );
+      return;
+    }
+    const result = await exportProject(project, options, undefined, config);
+    if (!json)
+      for (const file of result.files)
+        console.log(`${file.path} (${file.width}×${file.height})`);
+    report("export", result);
+  });
+
+try {
+  await program.parseAsync();
+} catch (error) {
+  const command = args[0] ?? "designkit";
+  if (
+    error &&
+    typeof error === "object" &&
+    "exitCode" in error &&
+    typeof error.exitCode === "number"
+  ) {
+    if (error.exitCode === 0) process.exitCode = 0;
+    else if (json)
+      report(
+        command,
+        { errors: [{ code: "INVALID_USAGE", message: parserError.trim() }] },
+        2,
+      );
+    else process.exitCode = 2;
+  } else {
+    report(command, {
+      errors: [
+        {
+          code: "RUNTIME_FAILED",
+          message: error instanceof Error ? error.message : String(error),
+        },
+      ],
+    });
+  }
+}

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 720">
+  <defs>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 0 36 V 0 H 36" fill="none" stroke="#527b64" stroke-opacity=".48"/>
+    </pattern>
+    <radialGradient id="fade">
+      <stop stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="grid-fade">
+      <rect width="850" height="720" fill="url(#fade)"/>
+    </mask>
+  </defs>
+  <rect width="850" height="720" fill="url(#grid)" mask="url(#grid-fade)"/>
+  <g transform="translate(455 344) rotate(-33)">
+    <g fill="none" stroke="#8cc68b" stroke-width="1.4">
+      <ellipse rx="298" ry="220"/>
+      <ellipse rx="298" ry="177"/>
+      <ellipse rx="298" ry="122"/>
+      <ellipse rx="298" ry="62"/>
+      <ellipse rx="253" ry="220"/>
+      <ellipse rx="184" ry="220"/>
+      <ellipse rx="101" ry="220"/>
+      <path d="M-298 0H298M0-220V220"/>
+    </g>
+    <g fill="#d3fba1">
+      <circle cx="-298" r="8"/>
+      <circle cx="184" r="8"/>
+      <circle cy="-220" r="7"/>
+      <circle cx="234" cy="105" r="6"/>
+    </g>
+  </g>
+</svg>

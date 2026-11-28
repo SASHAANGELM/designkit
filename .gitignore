@@ -1,0 +1,6 @@
+node_modules/
+dist/
+output/
+coverage/
+*.tgz
+.DS_Store
