@@ -40,7 +40,7 @@ jobs:
           npm install --no-audit --no-fund --prefix $tools $sdk $create
           Push-Location $tools
           try {
-            npm create --offline @sashaangelm/designkit $example
+            npm create --offline @sashaangelm/designkit $example -- --skip-setup
           } finally {
             Pop-Location
           }

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
@@ -9,7 +10,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { scaffoldProject } from "../packages/designkit/src/scaffold.js";
 
@@ -17,6 +20,10 @@ const sdkManifest = new URL(
   "../packages/designkit/package.json",
   import.meta.url,
 );
+const createCli = fileURLToPath(
+  new URL("../packages/create-designkit/dist/index.js", import.meta.url),
+);
+const exec = promisify(execFile);
 
 let scratch: string;
 
@@ -26,6 +33,68 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(scratch, { recursive: true, force: true });
+});
+
+async function runCreator(
+  options: { skipSetup?: boolean; failInstall?: boolean } = {},
+) {
+  const project = join(scratch, "New design project");
+  const npmCalls = join(scratch, "npm-calls.txt");
+  const mock = join(scratch, "npm-mock.cjs");
+  const windows = process.platform === "win32";
+  await writeFile(
+    mock,
+    `const { appendFileSync, existsSync } = require("node:fs");
+    if (!existsSync("designkit.root.tsx")) process.exit(7);
+    const args = process.argv.slice(2);
+    appendFileSync(process.env.DESIGNKIT_TEST_NPM_CALLS, args.join(" ") + "\\n");
+    if (process.env.DESIGNKIT_TEST_FAIL_INSTALL && args.includes("install")) process.exit(8);`,
+  );
+  await writeFile(
+    join(scratch, windows ? "npm.cmd" : "npm"),
+    windows
+      ? '@node "%DESIGNKIT_TEST_NPM%" %*\r\n'
+      : '#!/bin/sh\nnode "$DESIGNKIT_TEST_NPM" "$@"\n',
+    { mode: 0o755 },
+  );
+  const args = [createCli, project];
+  if (options.skipSetup) args.push("--skip-setup");
+  const result = exec(process.execPath, args, {
+    env: {
+      ...process.env,
+      PATH: `${scratch}${delimiter}${process.env.PATH}`,
+      DESIGNKIT_TEST_NPM: mock,
+      DESIGNKIT_TEST_NPM_CALLS: npmCalls,
+      DESIGNKIT_TEST_FAIL_INSTALL: options.failInstall ? "1" : "",
+    },
+  });
+  return { project, npmCalls, result };
+}
+
+test("the initializer installs dependencies and sets up Chromium by default", async () => {
+  const { npmCalls, result } = await runCreator();
+  expect((await result).stdout).toContain("Project ready.");
+  expect(await readFile(npmCalls, "utf8")).toBe(
+    "--workspaces=false install\n--workspaces=false run setup\n",
+  );
+});
+
+test("the skip flag creates the project without running npm", async () => {
+  const { project, npmCalls, result } = await runCreator({ skipSetup: true });
+  await result;
+  expect(await readdir(project)).toContain("package.json");
+  await expect(readFile(npmCalls)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("failed install stops setup and preserves the project for a retry", async () => {
+  const { project, npmCalls, result } = await runCreator({ failInstall: true });
+  await expect(result).rejects.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining("npm install && npm run setup"),
+    stdout: expect.not.stringContaining("Project ready."),
+  });
+  expect(await readFile(npmCalls, "utf8")).toBe("--workspaces=false install\n");
+  expect(await readdir(project)).toContain("package.json");
 });
 
 test("creates a self-contained starter project in a new directory", async () => {

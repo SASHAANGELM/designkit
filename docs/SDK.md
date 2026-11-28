@@ -1,6 +1,6 @@
 # Designkit reference
 
-Run the CLI from the design project root using the executable installed from the Designkit package. The checkout uses `designkit` and `create-designkit` as working names. The public npm registry already has a package named `designkit`. Use the local installation steps in the project README. [Local quickstart](../README.md)
+Run the CLI from the design project root using the executable installed by `@sashaangelm/designkit`. [Quickstart](../README.md)
 
 ## Author a design
 
@@ -102,7 +102,7 @@ designkit export --frame field-notes/social/launch --frame field-notes/social/la
 designkit export --frame field-notes/social/launch --format webp --scale 2 --quality 90
 ```
 
-- `create-designkit <directory>` creates a starter project in an absent or empty directory. Install its dependencies and run browser setup afterward.
+- `create-designkit <directory> [--skip-setup]` creates a starter project in an absent or empty directory. It installs npm dependencies and Chromium unless you pass `--skip-setup`. With `npm create`, pass the flag after `--`.
 - `designkit init` adds missing starter files to the current directory and lists the files it kept. A project's existing package manifest and scripts are kept as-is. Install the Designkit tarball in that project if needed, then use its local executable for setup and export.
 - `setup` downloads the Chromium headless shell pinned by the installed Playwright version. Installation can use a cached or mirrored download. Linux may require system libraries for Chromium. [Playwright browser setup](https://playwright.dev/docs/browsers)
 - `doctor` reports the local Node version, platform, architecture, and whether pinned Chromium launches.

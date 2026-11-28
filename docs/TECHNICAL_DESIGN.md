@@ -6,7 +6,7 @@ This document describes the MVP design baseline. See [the SDK reference](SDK.md)
 
 TypeScript, React, Vite programmatic API, Playwright Chromium, Sharp (WebP conversion), Commander, Zod, Vitest, pnpm workspaces. Use current compatible stable versions at implementation time; lock versions and verify licenses. Node 22+ baseline, validate against selected dependencies. React/react-dom peer dependencies of public SDK; avoid duplicate React copies. Use plain scoped CSS for Studio initially; user CSS/Tailwind permitted but not bundled by default.
 
-Start small: `packages/designkit` (public package with internal sdk/runtime/studio/exporter/cli modules), `packages/create-designkit` (scaffolder), `examples/basic`, `tests`. Split internal packages only when justified. Publish built JS/types and Studio assets, not workspace-only imports. CLI entry via package bin; no hardcoded checkout paths. Browser binaries installed explicitly by setup, never silently during npm install.
+Start small: `packages/designkit` (public package with internal sdk/runtime/studio/exporter/cli modules), `packages/create-designkit` (scaffolder), `examples/basic`, `tests`. Split internal packages only when justified. Publish built JS/types and Studio assets, not workspace-only imports. CLI entry via package bin; no hardcoded checkout paths. The initializer installs npm dependencies and calls the existing browser setup command by default. Browser provisioning is separate from npm install and has no package lifecycle hook.
 
 ## Public authoring contract
 

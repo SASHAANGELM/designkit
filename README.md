@@ -6,22 +6,20 @@ Make social posts, banners, and other graphics with React and CSS, and keep the 
 
 ## Start a new design project
 
-You'll need Node.js 22.17 or newer and npm. Once version 0.1.0 is published to npm, run these commands from the folder where you want to create your project. To try a local build before publication, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
+You'll need Node.js 22.17 or newer and npm. Run the initializer from the folder where you want to create your project. To try changes from this checkout, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
 
 ### 1. Create and set up your project
 
 ```sh
 npm create @sashaangelm/designkit@latest my-designs
-cd my-designs
-npm install
-npm run setup
 ```
 
-`npm run setup` installs the version of Chromium that Designkit uses to render images. Run the remaining project commands from `my-designs`.
+With initializer 0.1.1 or later, this creates the project, installs its dependencies, and downloads the pinned Chromium used for exports. Run the remaining project commands from `my-designs`. To create only the starter files, append `-- --skip-setup`.
 
 ### 2. Export your first image
 
 ```sh
+cd my-designs
 npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
