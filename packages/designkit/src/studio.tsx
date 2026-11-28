@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   FormEvent,
   KeyboardEvent,
@@ -139,6 +139,17 @@ function boundsOf({ frame, x, y }: Placement, nested?: NestedInfo): Bounds {
   };
 }
 
+function pageBounds(positions: Placement[]): Bounds {
+  const x = Math.min(...positions.map((position) => position.x));
+  const y = Math.min(...positions.map((position) => position.y));
+  return {
+    x,
+    y,
+    width: Math.max(...positions.map(({ x, frame }) => x + frame.width)) - x,
+    height: Math.max(...positions.map(({ y, frame }) => y + frame.height)) - y,
+  };
+}
+
 function scaleInRange(value: number) {
   return Math.min(8, Math.max(0.002, value));
 }
@@ -184,6 +195,9 @@ function Preview({
       style={{ left: x, top: y, width: frame.width, height: frame.height }}
       data-artboard={frame.id}
     >
+      <div className="dk-artboard-label" aria-hidden="true">
+        {frame.name} · {scaledDimensions(frame.width, frame.height)}
+      </div>
       <iframe
         ref={ref}
         title={frame.name}
@@ -219,11 +233,13 @@ function Inspector({
   frame,
   nested,
   state,
+  exportFormat,
 }: {
   page?: PageInfo;
   frame?: RootInfo;
   nested?: NestedInfo;
   state?: RenderState;
+  exportFormat: RefObject<HTMLSelectElement | null>;
 }) {
   const [format, setFormat] = useState<ExportPreset["format"] | "">("");
   const [scale, setScale] = useState("1");
@@ -278,36 +294,31 @@ function Inspector({
 
   return (
     <aside className="dk-inspector" aria-label="Inspector">
-      <h2 className="dk-panel-title">Inspector</h2>
       {!selected ? (
         <p className="dk-empty">Select a frame to view its details.</p>
       ) : (
         <>
           <section className="dk-inspector-section">
-            <div className="dk-inspector-heading">
-              <span className="dk-frame-symbol">
-                <Icon name="frame" />
-              </span>
-              <div>
-                <h3>{selected.name}</h3>
-                <span>{nested ? "Nested frame" : "Artboard"}</span>
-              </div>
-            </div>
+            <h2 className="dk-panel-title">
+              {nested ? "Nested frame" : "Frame"}
+            </h2>
+            <h3>{selected.name}</h3>
             <dl className="dk-properties">
               <div>
                 <dt>Dimensions</dt>
-                <dd>{scaledDimensions(selected.width, selected.height)} px</dd>
+                <dd className="dk-dimensions">
+                  <span>
+                    <abbr title="Width">W</abbr> {selected.width}
+                  </span>
+                  <span>
+                    <abbr title="Height">H</abbr> {selected.height}
+                  </span>
+                </dd>
               </div>
               <div>
                 <dt>Selector</dt>
                 <dd>
                   <code>{selector}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>Source</dt>
-                <dd>
-                  <code>{page?.source}</code>
                 </dd>
               </div>
               <div>
@@ -339,6 +350,7 @@ function Inspector({
               <label>
                 Format
                 <select
+                  ref={exportFormat}
                   value={format}
                   onChange={(event) => {
                     const value = event.target.value;
@@ -396,6 +408,10 @@ function Inspector({
               </div>
             )}
           </form>
+          <section className="dk-inspector-section dk-source">
+            <h2 className="dk-panel-title">Source</h2>
+            <code>{page?.source}</code>
+          </section>
         </>
       )}
     </aside>
@@ -405,6 +421,7 @@ function Inspector({
 function Studio() {
   const registry = useRef<HTMLIFrameElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
+  const exportFormat = useRef<HTMLSelectElement>(null);
   const [report, setReport] = useState<RenderState>();
   const [renders, setRenders] = useState<Record<string, RenderState>>({});
   const [selection, setSelection] = useState(
@@ -419,7 +436,7 @@ function Studio() {
   const pages = report?.registry?.pages ?? [];
   const [pageId, frameId, nestedId] = selection.split("/");
   const page = pages.find((item) => item.id === pageId) ?? pages[0];
-  const positions = placements(page?.frames ?? []);
+  const positions = useMemo(() => placements(page?.frames ?? []), [page]);
   const requestedRoot = page?.id === pageId ? frameId : undefined;
   const active =
     positions.find(({ frame }) => frame.id === requestedRoot) ?? positions[0];
@@ -431,32 +448,36 @@ function Studio() {
       : undefined;
   useFrameState(registry, true, setReport);
 
-  function fit(bounds: Bounds) {
+  function fit(bounds: Bounds, alignTopLeft = false) {
     const element = canvas.current;
     if (!element || bounds.width <= 0 || bounds.height <= 0) return;
     const scale = scaleInRange(
       Math.min(
-        (element.clientWidth - 96) / bounds.width,
-        (element.clientHeight - 116) / bounds.height,
+        (element.clientWidth - 52) / bounds.width,
+        (element.clientHeight - 114) / bounds.height,
         1,
       ),
     );
     setView({
       scale,
-      x: (element.clientWidth - bounds.width * scale) / 2 - bounds.x * scale,
+      x:
+        (alignTopLeft ? 26 : (element.clientWidth - bounds.width * scale) / 2) -
+        bounds.x * scale,
       y:
-        (element.clientHeight - bounds.height * scale) / 2 -
-        bounds.y * scale -
-        10,
+        (alignTopLeft
+          ? 62
+          : (element.clientHeight - bounds.height * scale) / 2 - 10) -
+        bounds.y * scale,
     });
   }
 
   useEffect(() => {
     if (active && !initialFit.current) {
       initialFit.current = true;
-      fit(boundsOf(active));
+      if (requestedRoot) fit(boundsOf(active));
+      else fit(pageBounds(positions), true);
     }
-  }, [active]);
+  }, [active, positions, requestedRoot]);
 
   function select(
     nextPage: PageInfo,
@@ -600,14 +621,16 @@ function Studio() {
           Designkit
         </div>
         <div className="dk-breadcrumb">
-          Studio
-          {page && (
-            <>
-              {" "}
-              <span aria-hidden="true">/</span> <strong>{page.name}</strong>
-            </>
-          )}
+          <span aria-hidden="true">/</span> {page?.name ?? "Studio"}
         </div>
+        <button
+          className="dk-header-export dk-export-button"
+          type="button"
+          disabled={!active}
+          onClick={() => exportFormat.current?.focus()}
+        >
+          Export
+        </button>
       </header>
       <nav className="dk-navigation" aria-label="Design navigation">
         <h2 className="dk-panel-title">Pages</h2>
@@ -618,7 +641,12 @@ function Studio() {
                 <button
                   className="dk-nav-button"
                   aria-current={item.id === page?.id ? "page" : undefined}
-                  onClick={() => select(item, placements(item.frames)[0])}
+                  onClick={() => {
+                    const nextPositions = placements(item.frames);
+                    select(item);
+                    if (nextPositions.length)
+                      fit(pageBounds(nextPositions), true);
+                  }}
                 >
                   <Icon name="page" />
                   <span>{item.name}</span>
@@ -707,6 +735,7 @@ function Studio() {
               style={
                 {
                   transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+                  "--canvas-scale": view.scale,
                   "--artboard-outline": `${1.5 / view.scale}px`,
                 } as React.CSSProperties
               }
@@ -764,7 +793,6 @@ function Studio() {
             <Icon name="plus" />
           </button>
           <button
-            className="dk-fit"
             type="button"
             title="Fit selected frame (0)"
             aria-label="Fit selected frame"
@@ -781,6 +809,7 @@ function Studio() {
         frame={active?.frame}
         nested={selectedNested}
         state={activeState}
+        exportFormat={exportFormat}
       />
     </div>
   );

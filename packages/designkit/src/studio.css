@@ -7,15 +7,16 @@
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  color: #e8ebed;
-  background: #17191b;
-  --panel: #17191b;
-  --canvas: #111315;
-  --surface: #1f2225;
-  --border: #2c3034;
-  --muted: #9ba4aa;
-  --accent: #b6f5a5;
-  --accent-surface: #26372a;
+  color: #efedf5;
+  background: #18181c;
+  --canvas: #202025;
+  --surface: #29292f;
+  --border: #34343c;
+  --muted: #b8b6c5;
+  --accent: #ad9afa;
+  --accent-surface: #33294b;
+  --primary: #6046bf;
+  --primary-hover: #6e51ce;
   --error: #ffb2a5;
 }
 * {
@@ -53,7 +54,9 @@ select {
 }
 .dk-shell {
   display: grid;
-  grid-template: 56px minmax(0, 1fr) / 224px minmax(0, 1fr) 286px;
+  grid-template:
+    44px minmax(0, 1fr) / clamp(160px, 20vw, 224px) minmax(0, 1fr)
+    clamp(180px, 22vw, 264px);
   min-height: 100vh;
   height: 100dvh;
   font-size: 13px;
@@ -62,9 +65,9 @@ select {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 21px;
-  padding: 0 19px;
-  border-bottom: 1px solid var(--border);
+  gap: 10px;
+  min-width: 0;
+  padding: 0 12px;
   white-space: nowrap;
 }
 .dk-wordmark {
@@ -81,7 +84,7 @@ select {
   gap: 2px;
   padding: 5px;
   border-radius: 5px;
-  border: 1px solid #566c55;
+  border: 1px solid var(--accent-surface);
   background: var(--accent-surface);
 }
 .dk-logo i {
@@ -95,16 +98,9 @@ select {
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
-  border-left: 1px solid var(--border);
-  padding-left: 20px;
 }
 .dk-breadcrumb span {
-  padding: 0 6px;
-  color: #657079;
-}
-.dk-breadcrumb strong {
-  color: #e1e5e8;
-  font-weight: 550;
+  margin-right: 3px;
 }
 .dk-navigation,
 .dk-inspector {
@@ -113,26 +109,21 @@ select {
 }
 .dk-navigation {
   border-right: 1px solid var(--border);
-  padding: 18px 10px;
+  padding: 12px 6px;
 }
 .dk-inspector {
   border-left: 1px solid var(--border);
 }
 .dk-panel-title {
   margin: 0;
-  padding: 0 8px 10px;
-  color: var(--muted);
-  font-size: 11px;
+  padding: 0 7px 7px;
+  font-size: 12px;
   font-weight: 670;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-.dk-inspector > .dk-panel-title {
-  padding: 19px 16px 15px;
-  border-bottom: 1px solid var(--border);
 }
 .dk-frames-title {
-  margin-top: 26px;
+  margin: 10px -6px 0;
+  padding: 12px 13px 7px;
+  border-top: 1px solid var(--border);
 }
 .dk-nav-list {
   list-style: none;
@@ -147,8 +138,8 @@ select {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
+  min-height: 28px;
+  padding: 4px 7px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: none;
@@ -167,8 +158,7 @@ select {
   background: var(--surface);
 }
 .dk-nav-button[aria-current] {
-  border-color: #38503b;
-  color: #d9fbd2;
+  color: #eee6ff;
   background: var(--accent-surface);
 }
 .dk-nav-button[aria-current] svg {
@@ -205,8 +195,8 @@ select {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: contain;
-  background: radial-gradient(circle, #31363a 0.8px, transparent 1px) 0 0 / 18px
-    18px var(--canvas);
+  background: radial-gradient(circle, #3b3947 0.8px, transparent 1px) 0 0 / 20px
+    20px var(--canvas);
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -227,8 +217,22 @@ select {
 }
 .dk-artboard {
   position: absolute;
-  outline: var(--artboard-outline) solid #3c4549;
-  background: #222526;
+  outline: var(--artboard-outline) solid var(--border);
+  background: var(--surface);
+}
+.dk-artboard-label {
+  position: absolute;
+  bottom: 100%;
+  width: calc(100% * var(--canvas-scale));
+  padding-bottom: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: scale(calc(1 / var(--canvas-scale)));
+  transform-origin: bottom left;
 }
 .dk-artboard.is-active {
   outline-color: var(--accent);
@@ -276,13 +280,12 @@ select {
   align-items: center;
   gap: 2px;
   left: 50%;
-  bottom: 18px;
+  bottom: 12px;
   transform: translateX(-50%);
-  padding: 4px;
-  border: 1px solid #383d41;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #202326;
-  box-shadow: 0 5px 18px #0005;
+  background: var(--surface);
 }
 .dk-canvas-toolbar button,
 .dk-canvas-toolbar output {
@@ -298,73 +301,47 @@ select {
   background: none;
 }
 .dk-canvas-toolbar button:not(:disabled):hover {
-  background: #2d3338;
+  background: var(--border);
 }
 .dk-canvas-toolbar output {
   padding: 0 5px;
-  min-width: 53px;
-  color: #ced6da;
+  min-width: 42px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-.dk-canvas-toolbar .dk-fit {
-  border-left: 1px solid #383d41;
-  border-radius: 0 4px 4px 0;
-  margin-left: 3px;
-  padding-left: 3px;
 }
 .dk-empty {
   margin: 16px;
   color: var(--muted);
 }
 .dk-inspector-section {
-  padding: 16px;
+  padding: 13px;
   border-bottom: 1px solid var(--border);
 }
-.dk-inspector-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-.dk-inspector-heading div {
-  min-width: 0;
+.dk-inspector .dk-panel-title {
+  padding-left: 0;
 }
 .dk-inspector h3 {
   margin: 0;
-  color: #f0f2f4;
-  font-size: 14px;
-  font-weight: 670;
+  font-size: 12px;
+  font-weight: 620;
   overflow-wrap: anywhere;
-}
-.dk-inspector-heading div > span {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.dk-frame-symbol {
-  display: grid;
-  flex: 0 0 33px;
-  height: 33px;
-  border-radius: 6px;
-  place-items: center;
-  color: var(--accent);
-  background: var(--accent-surface);
 }
 .dk-properties {
   display: grid;
   gap: 12px;
-  margin: 20px 0 0;
+  margin: 12px 0 0;
 }
 .dk-properties > div {
   display: grid;
-  grid-template-columns: 75px minmax(0, 1fr);
-  gap: 6px;
+  gap: 5px;
 }
 .dk-properties dt,
 .dk-muted {
   color: var(--muted);
+}
+.dk-properties dt,
+.dk-properties dd {
+  font-size: 11px;
 }
 .dk-properties dd {
   margin: 0;
@@ -372,9 +349,30 @@ select {
   font-variant-numeric: tabular-nums;
 }
 .dk-properties code,
+.dk-source code,
 .dk-export-result code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
+}
+.dk-dimensions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.dk-dimensions span {
+  padding: 6px 7px;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.dk-dimensions abbr {
+  text-decoration: none;
+}
+.dk-source {
+  border-bottom: 0;
+}
+.dk-source code {
+  color: var(--accent);
+  overflow-wrap: anywhere;
 }
 .dk-error {
   color: var(--error);
@@ -398,9 +396,9 @@ select {
 .dk-export-settings select {
   width: 100%;
   padding: 6px;
-  border: 1px solid #383d41;
+  border: 1px solid var(--border);
   border-radius: 5px;
-  color: #e8ebed;
+  color: inherit;
   background: var(--surface);
   font-size: 12px;
 }
@@ -421,19 +419,26 @@ select {
 }
 .dk-export-button {
   display: flex;
-  min-height: 34px;
+  min-height: 32px;
   width: 100%;
   gap: 7px;
   align-items: center;
   justify-content: center;
   border: none;
   border-radius: 5px;
-  color: #152115;
-  background: var(--accent);
-  font-weight: 710;
+  color: #fff;
+  background: var(--primary);
+  font-weight: 650;
 }
 .dk-export-button:not(:disabled):hover {
-  background: #d3fac9;
+  background: var(--primary-hover);
+}
+.dk-header-export {
+  width: auto;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 0 9px;
+  font-size: 12px;
 }
 .dk-export-result {
   margin-top: 10px;
@@ -443,14 +448,9 @@ select {
   color: var(--accent);
   overflow-wrap: anywhere;
 }
-@media (max-width: 900px) {
-  .dk-shell {
-    grid-template-columns: 171px minmax(0, 1fr) 233px;
-  }
-}
 @media (max-width: 660px) {
   .dk-shell {
-    grid-template: 50px minmax(380px, 60vh) auto / minmax(120px, 31%) minmax(
+    grid-template: 44px minmax(380px, 60vh) auto / minmax(120px, 31%) minmax(
         0,
         1fr
       );
