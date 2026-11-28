@@ -23,7 +23,7 @@ function report(
 ) {
   if (json) {
     writeReport(
-      JSON.stringify({ version: 1, command, ok: code === 0, ...result }) + "\n",
+      JSON.stringify({ version: 2, command, ok: code === 0, ...result }) + "\n",
     );
   } else {
     for (const error of result.errors) {
@@ -117,19 +117,22 @@ for (const command of ["list", "check"]) {
     .option("--json", "Output a JSON report")
     .action(async () => {
       const result = await inspectProject(process.cwd(), command === "check");
-      if (!json)
-        for (const page of result.pages) {
-          console.log(`${page.name} (${page.source})`);
-          for (const root of page.frames) {
-            console.log(
-              `  ${page.id}/${root.id}  ${root.width}×${root.height}`,
-            );
-            for (const nested of root.nested ?? [])
-              console.log(
-                `    ${page.id}/${root.id}/${nested.id}  ${nested.width}×${nested.height}`,
-              );
+      if (!json) {
+        for (const project of result.projects) {
+          console.log(project.name);
+          for (const page of project.pages) {
+            console.log(`  ${page.name} (${page.source})`);
+            for (const root of page.frames) {
+              const selector = `${project.id}/${page.id}/${root.id}`;
+              console.log(`    ${selector}  ${root.width}×${root.height}`);
+              for (const nested of root.nested ?? [])
+                console.log(
+                  `      ${selector}/${nested.id}  ${nested.width}×${nested.height}`,
+                );
+            }
           }
         }
+      }
       report(command, result);
     });
 }
@@ -171,7 +174,8 @@ program
   .command("export")
   .description("Export designs to image files")
   .option("--all", "Export the default batch")
-  .option("--page <id>", "Export one page")
+  .option("--project <id>", "Export one project")
+  .option("--page <selector>", "Export one page (project/page)")
   .option(
     "--frame <selector>",
     "Export a frame (repeatable)",

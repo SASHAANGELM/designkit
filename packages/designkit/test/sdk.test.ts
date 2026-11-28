@@ -2,49 +2,30 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import {
-  defineFrame,
-  definePage,
   Ellipse,
   exportPresetSchema,
   Frame,
   Group,
   Image,
-  Page,
   Rectangle,
   Stack,
   Text,
 } from "../src/index.js";
+
+import { frameSchema } from "../src/definitions.js";
 
 const artboard = {
   id: "launch",
   name: "告知",
   width: 1080,
   height: 1080,
-  render: () => "example",
 };
-
-test("validates authoring metadata without running a render function", () => {
-  const render = () => {
-    throw new Error("metadata discovery must not render");
-  };
-  const frame = defineFrame({ ...artboard, render });
-  expect(
-    definePage({ id: "social", name: "Social", frames: [frame] }).frames[0]
-      .render,
-  ).toBe(render);
-  expect(frame.name).toBe("告知");
-});
 
 test.each([{ id: "../launch" }, { width: 0 }, { height: 1.5 }])(
   "rejects invalid frame metadata %j",
-  (invalid) => expect(() => defineFrame({ ...artboard, ...invalid })).toThrow(),
+  (invalid) =>
+    expect(() => frameSchema.parse({ ...artboard, ...invalid })).toThrow(),
 );
-
-test("rejects duplicate root IDs in a page", () => {
-  expect(() =>
-    definePage({ id: "social", name: "Social", frames: [artboard, artboard] }),
-  ).toThrow("Duplicate frame ID");
-});
 
 test("renders native elements with nested IDs, CSS sizing and flex layout", () => {
   const markup = renderToStaticMarkup(
@@ -68,7 +49,7 @@ test("renders native elements with nested IDs, CSS sizing and flex layout", () =
 
 test("normalizes presets in definitions and identified nested frames", () => {
   const exports = [{ format: "webp" as const, transparent: true }];
-  expect(defineFrame({ ...artboard, exports }).exports).toEqual([
+  expect(frameSchema.parse({ ...artboard, exports }).exports).toEqual([
     { format: "webp", scale: 1, transparent: true },
   ]);
   const markup = renderToStaticMarkup(
@@ -96,26 +77,22 @@ test.each([
 test("renders remaining primitives to standard DOM elements", () => {
   const markup = renderToStaticMarkup(
     createElement(
-      Page,
-      { "aria-label": "Launch" },
-      createElement(
-        Group,
-        { className: "shapes" },
-        createElement(Image, {
-          src: "./icon.svg",
-          alt: "A star",
-          loading: "lazy",
-        }),
-        createElement(Rectangle, {
-          width: 12,
-          height: "50%",
-          background: "blue",
-        }),
-        createElement(Ellipse, { width: 24, height: 36, background: "red" }),
-      ),
+      Group,
+      { className: "shapes" },
+      createElement(Image, {
+        src: "./icon.svg",
+        alt: "A star",
+        loading: "lazy",
+      }),
+      createElement(Rectangle, {
+        width: 12,
+        height: "50%",
+        background: "blue",
+      }),
+      createElement(Ellipse, { width: 24, height: 36, background: "red" }),
     ),
   );
-  expect(markup).toContain('<section aria-label="Launch"><div class="shapes">');
+  expect(markup).toContain('<div class="shapes">');
   expect(markup).toContain(
     '<img src="./icon.svg" alt="A star" loading="lazy"/>',
   );

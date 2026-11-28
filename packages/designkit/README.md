@@ -7,7 +7,7 @@ Use Node 22.17 or newer. This package is a local release candidate. Install from
 ```sh
 npx designkit list --json
 npx designkit check
-npx designkit export --frame social/launch --scale 2
+npx designkit export --frame field-notes/social/launch --scale 2
 npx designkit studio
 ```
 

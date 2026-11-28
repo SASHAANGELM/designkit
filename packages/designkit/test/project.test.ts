@@ -31,7 +31,7 @@ async function config(source: string) {
 test("uses portable defaults without a config file", async () => {
   expect(await loadProject(project)).toEqual({
     root: await realpath(project),
-    designs: "designs/**/*.design.tsx",
+    entry: "designkit.root.tsx",
     output: "output",
     studio: {},
     export: { format: "png", scale: 1 },
@@ -49,7 +49,7 @@ test("loads TypeScript config and resolves stylesheet inside the project", async
   await config(`
     import { concurrency } from './settings';
     export default {
-      designs: 'assets/**/*.design.tsx',
+      entry: 'assets/app.tsx',
       output: 'generated\\\\images',
       globalCss: 'global.css',
       studio: { port: 4173 },
@@ -60,7 +60,7 @@ test("loads TypeScript config and resolves stylesheet inside the project", async
   const root = await realpath(project);
   expect(await loadProject(project)).toEqual({
     root,
-    designs: "assets/**/*.design.tsx",
+    entry: "assets/app.tsx",
     output: "generated/images",
     globalCss: join(root, "global.css"),
     studio: { port: 4173 },
@@ -73,7 +73,7 @@ test.each([
   { output: "../elsewhere" },
   { output: "." },
   { output: "D:\\elsewhere" },
-  { designs: "/elsewhere/**/*.design.tsx" },
+  { entry: "/elsewhere/**/*.design.tsx" },
   { studio: { host: "0.0.0.0" } },
   { studio: { port: 65536 } },
   { export: { format: "jpeg", transparent: true } },

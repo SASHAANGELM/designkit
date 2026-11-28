@@ -21,15 +21,15 @@ const example = fileURLToPath(new URL("../examples/basic", import.meta.url));
 test("renders local fonts and exports a transparent 1080px frame at 1x and 2x", async () => {
   const project = await mkdtemp(join(example, ".test-"));
   try {
-    for (const dir of ["designs", "styles", "assets"]) {
+    for (const dir of ["designkit.root.tsx", "designs", "styles", "assets"]) {
       await cp(join(example, dir), join(project, dir), { recursive: true });
     }
     const firstReport = await exportProject(project, {
-      frame: ["social/launch"],
+      frame: ["field-notes/social/launch"],
       scale: 1,
     });
     const secondReport = await exportProject(project, {
-      frame: ["social/launch"],
+      frame: ["field-notes/social/launch"],
       scale: 2,
     });
     expect(firstReport.errors).toEqual([]);
@@ -37,12 +37,12 @@ test("renders local fonts and exports a transparent 1080px frame at 1x and 2x", 
     const [first] = firstReport.files;
     const [second] = secondReport.files;
     expect(
-      (await exportProject(project, { frame: ["social/missing"] })).errors[0]
-        .code,
+      (await exportProject(project, { frame: ["field-notes/social/missing"] }))
+        .errors[0].code,
     ).toBe("UNKNOWN_FRAME");
     expect(
-      (await exportProject(project, { frame: ["social/launch"] })).errors[0]
-        .message,
+      (await exportProject(project, { frame: ["field-notes/social/launch"] }))
+        .errors[0].message,
     ).toContain("Output already exists");
     const png = await readFile(join(project, first.path));
     for (const [bytes, size] of [
@@ -82,7 +82,7 @@ test("renders local fonts and exports a transparent 1080px frame at 1x and 2x", 
         });
         const registry = (await readState(context, origin + "/registry")).state
           .registry!;
-        const [page] = registry.pages;
+        const [page] = registry.projects[0].pages;
         const rendered = await readState(
           context,
           renderUrl(origin, page, page.frames[0]),

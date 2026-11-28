@@ -1,16 +1,16 @@
+import { useContext } from "react";
 import type { ComponentPropsWithoutRef, CSSProperties } from "react";
-import { exportPresetSchema } from "./definitions.js";
+import { CatalogContext } from "./catalog.js";
+import { exportPresetSchema, frameSchema } from "./definitions.js";
 import type { ExportPresetInput } from "./definitions.js";
-
-export function Page(props: ComponentPropsWithoutRef<"section">) {
-  return <section {...props} />;
-}
 
 export interface FrameProps extends ComponentPropsWithoutRef<"div"> {
   name?: string;
   width?: CSSProperties["width"];
   height?: CSSProperties["height"];
   background?: CSSProperties["background"];
+  x?: number;
+  y?: number;
   exports?: readonly ExportPresetInput[];
 }
 
@@ -21,21 +21,38 @@ export function Frame({
   height,
   background,
   exports: presets,
+  x,
+  y,
+  children,
   style,
   ...props
 }: FrameProps) {
+  const runtime = useContext(CatalogContext);
+  const artboard = runtime?.scope === "page";
+  if (runtime && !artboard && runtime.scope !== "artwork") {
+    throw new Error("Place an artboard <Frame> inside <Page>.");
+  }
+  const metadata = artboard
+    ? frameSchema.parse({ id, name, width, height, x, y, exports: presets })
+    : undefined;
+  if (metadata && !runtime?.selection) {
+    return <div data-designkit-artboard={JSON.stringify(metadata)} />;
+  }
+  if (metadata && runtime?.selection?.frame !== metadata.id) return null;
   if (presets?.length && !id) {
     throw new Error("Frame export presets require a frame ID");
   }
   return (
     <div
       {...props}
+      data-designkit-root={artboard || undefined}
       data-designkit-frame={id}
       data-designkit-name={name}
       data-designkit-exports={
         presets &&
         JSON.stringify(
-          presets.map((preset) => exportPresetSchema.parse(preset)),
+          metadata?.exports ??
+            presets.map((preset) => exportPresetSchema.parse(preset)),
         )
       }
       style={{
@@ -46,8 +63,17 @@ export function Frame({
         height,
         background,
         ...style,
+        ...(artboard ? { width, height, boxSizing: "border-box" } : {}),
       }}
-    />
+    >
+      {artboard ? (
+        <CatalogContext.Provider value={{ scope: "artwork" }}>
+          {children}
+        </CatalogContext.Provider>
+      ) : (
+        children
+      )}
+    </div>
   );
 }
 

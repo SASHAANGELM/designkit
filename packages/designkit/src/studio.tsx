@@ -22,7 +22,14 @@ type View = Point & { scale: number };
 type Placement = Point & { frame: RootInfo };
 type Bounds = Point & { width: number; height: number };
 type IconName =
-  "frame" | "page" | "minus" | "plus" | "fit" | "export" | "warning";
+  | "frame"
+  | "project"
+  | "page"
+  | "minus"
+  | "plus"
+  | "fit"
+  | "export"
+  | "warning";
 
 const icons: Record<IconName, ReactNode> = {
   frame: (
@@ -30,6 +37,7 @@ const icons: Record<IconName, ReactNode> = {
       <path d="M6 3 4 17M12 3l-2 14M3 8h13M2 12h13" />
     </>
   ),
+  project: <path d="M2 6h6l2 2h8v8H2z" />,
   page: (
     <>
       <path d="M6 5V3h9v11h-2" />
@@ -186,9 +194,9 @@ function Preview({
   const ref = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const { frame, x, y } = placement;
-  const selector = `${page.id}/${frame.id}`;
+  const selector = `${page.projectId}/${page.id}/${frame.id}`;
   useFrameState(ref, loaded || active, onState);
-  const path = `/render/${selector}?${new URLSearchParams({ source: page.source })}`;
+  const path = `/render/${selector}`;
   return (
     <div
       className={active ? "dk-artboard is-active" : "dk-artboard"}
@@ -248,7 +256,9 @@ function Inspector({
   const [result, setResult] = useState<{ files: string[]; errors: string[] }>();
   const selected = nested ?? frame;
   const selector =
-    page && frame && [page.id, frame.id, nested?.id].filter(Boolean).join("/");
+    page &&
+    frame &&
+    [page.projectId, page.id, frame.id, nested?.id].filter(Boolean).join("/");
   const error = state?.error ?? nested?.exportError;
   const canExport = selector && state?.status === "ready" && !error && !busy;
 
@@ -433,14 +443,18 @@ function Studio() {
   const drag = useRef<
     (Point & { view: View; frame?: string; moved: boolean }) | null
   >(null);
-  const pages = report?.registry?.pages ?? [];
-  const [pageId, frameId, nestedId] = selection.split("/");
+  const projects = report?.registry?.projects ?? [];
+  const [projectId, pageId, frameId, nestedId] = selection.split("/");
+  const project = projects.find((item) => item.id === projectId) ?? projects[0];
+  const pages = project?.pages ?? [];
   const page = pages.find((item) => item.id === pageId) ?? pages[0];
   const positions = useMemo(() => placements(page?.frames ?? []), [page]);
-  const requestedRoot = page?.id === pageId ? frameId : undefined;
+  const requestedRoot =
+    page?.projectId === projectId && page.id === pageId ? frameId : undefined;
   const active =
     positions.find(({ frame }) => frame.id === requestedRoot) ?? positions[0];
-  const activeKey = page && active && `${page.id}/${active.frame.id}`;
+  const activeKey =
+    page && active && `${page.projectId}/${page.id}/${active.frame.id}`;
   const activeState = activeKey ? renders[activeKey] : undefined;
   const selectedNested =
     active?.frame.id === requestedRoot
@@ -479,19 +493,24 @@ function Studio() {
     }
   }, [active, positions, requestedRoot]);
 
+  function navigate(selector: string) {
+    setSelection(selector);
+    const url = new URL(location.href);
+    url.searchParams.set("frame", selector);
+    history.replaceState(null, "", url);
+  }
+
   function select(
     nextPage: PageInfo,
     position?: Placement,
     nested?: NestedInfo,
     fitFrame = true,
   ) {
-    const selector = [nextPage.id, position?.frame.id, nested?.id]
-      .filter(Boolean)
-      .join("/");
-    setSelection(selector);
-    const url = new URL(location.href);
-    url.searchParams.set("frame", selector);
-    history.replaceState(null, "", url);
+    navigate(
+      [nextPage.projectId, nextPage.id, position?.frame.id, nested?.id]
+        .filter(Boolean)
+        .join("/"),
+    );
     if (fitFrame && position) fit(boundsOf(position, nested));
   }
 
@@ -621,7 +640,13 @@ function Studio() {
           Designkit
         </div>
         <div className="dk-breadcrumb">
-          <span aria-hidden="true">/</span> {page?.name ?? "Studio"}
+          <span aria-hidden="true">/</span> {project?.name ?? "Studio"}
+          {page && (
+            <>
+              {" "}
+              <span aria-hidden="true">/</span> {page.name}
+            </>
+          )}
         </div>
         <button
           className="dk-header-export dk-export-button"
@@ -633,27 +658,49 @@ function Studio() {
         </button>
       </header>
       <nav className="dk-navigation" aria-label="Design navigation">
-        <h2 className="dk-panel-title">Pages</h2>
-        {pages.length > 0 && (
-          <ul className="dk-nav-list">
-            {pages.map((item) => (
-              <li key={item.id}>
-                <button
-                  className="dk-nav-button"
-                  aria-current={item.id === page?.id ? "page" : undefined}
-                  onClick={() => {
-                    const nextPositions = placements(item.frames);
-                    select(item);
-                    if (nextPositions.length)
-                      fit(pageBounds(nextPositions), true);
-                  }}
-                >
-                  <Icon name="page" />
-                  <span>{item.name}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        <h2 className="dk-panel-title">Projects</h2>
+        <ul className="dk-nav-list">
+          {projects.map((item) => (
+            <li key={item.id}>
+              <button
+                className="dk-nav-button"
+                aria-current={item.id === project?.id ? "true" : undefined}
+                onClick={() => {
+                  navigate(item.id);
+                  const nextPositions = placements(item.pages[0]?.frames ?? []);
+                  if (nextPositions.length)
+                    fit(pageBounds(nextPositions), true);
+                }}
+              >
+                <Icon name="project" />
+                <span>{item.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {project && (
+          <>
+            <h2 className="dk-panel-title dk-frames-title">Pages</h2>
+            <ul className="dk-nav-list">
+              {pages.map((item) => (
+                <li key={item.id}>
+                  <button
+                    className="dk-nav-button"
+                    aria-current={item.id === page?.id ? "page" : undefined}
+                    onClick={() => {
+                      const nextPositions = placements(item.frames);
+                      select(item);
+                      if (nextPositions.length)
+                        fit(pageBounds(nextPositions), true);
+                    }}
+                  >
+                    <Icon name="page" />
+                    <span>{item.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
         {report?.registry?.errors.map((error, i) => (
           <p key={i} className="dk-error dk-nav-error" role="alert">
@@ -672,7 +719,8 @@ function Studio() {
             <ul className="dk-nav-list">
               {positions.map((position) => {
                 const { frame } = position;
-                const state = renders[`${page.id}/${frame.id}`];
+                const state =
+                  renders[`${page.projectId}/${page.id}/${frame.id}`];
                 const isActive = frame.id === active?.frame.id;
                 return (
                   <li key={frame.id}>
@@ -741,7 +789,7 @@ function Studio() {
               }
             >
               {positions.map((position) => {
-                const key = `${page.id}/${position.frame.id}`;
+                const key = `${page.projectId}/${page.id}/${position.frame.id}`;
                 const isActive = key === activeKey;
                 return (
                   <Preview
@@ -766,7 +814,9 @@ function Studio() {
                   ? "Registry unavailable"
                   : page
                     ? "No frames on this page"
-                    : "No designs found"}
+                    : project
+                      ? "No pages in this project"
+                      : "No designs found"}
             </div>
           )}
         </div>

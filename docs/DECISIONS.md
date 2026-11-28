@@ -62,3 +62,10 @@ Ran `node scripts/benchmark.mjs` on Apple M4, Darwin arm64, Node 26.12.0 and Chr
 |    100 | 25.43 s |     25.35 s |
 
 Before public release, choose and verify distinct registry names, confirm the copyright attribution, and complete the hosted platform matrix. No packages were published.
+
+## JSX entry and project hierarchy
+
+- A single app component replaces glob discovery. The default entry is `designkit.root.tsx` and `entry` in `designkit.config.ts` can point to another file inside the workspace. This lets authors compose the catalog using normal React components, fragments, and props. The initial React commit supplies catalog metadata. The selected render route mounts its frame's artwork, while imported modules and CSS belong to the shared entry graph.
+- Project IDs scope pages, and page IDs scope artboards. Studio and CLI use `project/page/frame` and `project/page/frame/nested` selectors, and output directories follow the same hierarchy. List and check expose `projects[].pages[].frames` in JSON report version 2. The entry file is the source location reported for an imported declaration. Existing workspaces can follow the [migration steps](SDK.md#migrate-from-file-discovery).
+- Verified on macOS arm64 with Node 26.12.0 and the installed pinned Chromium. `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed. The 42 tests include Studio project navigation and entry edits, duplicate IDs by scope, custom entry paths, and isolation of unselected artwork.
+- Ran `node ../../packages/designkit/dist/cli.js export --frame field-notes/social/launch --frame studio/announcements/banner --scale 2 --json` from `examples/basic`. Visually inspected the 2160 × 2160 launch image and the 2400 × 1260 banner. Packed both npm packages locally, installed them outside the workspace, and ran the generated starter's `typecheck`, `check -- --json`, and 2× PNG export successfully. The Linux and Windows CI matrix was outside this local run.

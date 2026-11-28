@@ -1,9 +1,7 @@
 declare module "virtual:designkit-registry" {
-  const sources: {
-    source: string;
-    load: () => Promise<{ default: unknown }>;
-  }[];
-  export default sources;
+  export const source: string;
+  const load: () => Promise<{ default: import("react").ComponentType }>;
+  export default load;
 }
 
 declare module "virtual:designkit-css";

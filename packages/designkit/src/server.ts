@@ -1,11 +1,10 @@
-import { glob, mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, normalizePath, searchForWorkspaceRoot } from "vite";
 import type { Plugin, ViteDevServer } from "vite";
-import { isInside } from "./output.js";
-import { loadProject } from "./project.js";
+import { loadProject, projectFile } from "./project.js";
 
 const registryId = "virtual:designkit-registry";
 const renderEntry = normalizePath(
@@ -20,7 +19,7 @@ export async function startServer(
   studio?: { port?: number; plugin: Plugin },
 ) {
   config ??= await loadProject(project);
-  const { root, globalCss, designs } = config;
+  const { root, globalCss, entry } = config;
   const registry: Plugin = {
     name: "designkit-registry",
     resolveId(id) {
@@ -33,30 +32,14 @@ export async function startServer(
           : "";
       }
       if (id !== "\0" + registryId) return;
-      const sources: string[] = [];
-      for await (const entry of glob(designs, {
-        cwd: root,
-        exclude: ["**/node_modules/**", "**/.git/**"],
-      })) {
-        const path = resolve(root, entry);
-        const canonical = await realpath(path).catch(
-          (error: NodeJS.ErrnoException) => {
-            if (error.code !== "ENOENT") throw error;
-          },
-        );
-        if (
-          canonical &&
-          isInside(root, canonical) &&
-          (await stat(canonical)).isFile()
-        ) {
-          sources.push(normalizePath(entry));
-        }
+      try {
+        const path = normalizePath(await projectFile(root, entry));
+        return `export const source = ${JSON.stringify(entry)};
+          export default () => import(${JSON.stringify("/@fs/" + path)});`;
+      } catch (error) {
+        return `export const source = ${JSON.stringify(entry)};
+          export default () => { throw new Error(${JSON.stringify(String(error))}); };`;
       }
-      const imports = sources.sort().map((source) => {
-        const url = "/" + source;
-        return `{ source: ${JSON.stringify(source)}, load: () => import(${JSON.stringify(url)}) }`;
-      });
-      return `export default [${imports.join(",")}];`;
     },
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {

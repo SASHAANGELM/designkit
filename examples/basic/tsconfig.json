@@ -3,5 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["designs", "*.ts"]
+  "include": ["designkit.root.tsx", "designs", "*.ts"]
 }

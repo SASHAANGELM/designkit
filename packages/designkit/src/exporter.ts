@@ -11,6 +11,7 @@ import type {
   Diagnostic,
   NestedInfo,
   PageInfo,
+  ProjectInfo,
   RegistryReport,
   RootInfo,
 } from "./render-types.js";
@@ -96,8 +97,10 @@ export function renderUrl(
   frame: RootInfo,
   capture = false,
 ) {
-  const url = new URL(`/render/${page.id}/${frame.id}`, origin);
-  url.searchParams.set("source", page.source);
+  const url = new URL(
+    `/render/${page.projectId}/${page.id}/${frame.id}`,
+    origin,
+  );
   if (capture) url.searchParams.set("static", "1");
   return url.href;
 }
@@ -165,7 +168,7 @@ function artboards(pages: PageInfo[]): Artboard[] {
     page.frames.map((root) => ({
       page,
       root,
-      selector: `${page.id}/${root.id}`,
+      selector: `${page.projectId}/${page.id}/${root.id}`,
     })),
   );
 }
@@ -194,7 +197,7 @@ export function inspectProject(
     const report = await registry(runtime);
     for (const { frame, error } of await inspect(
       runtime,
-      artboards(report.pages),
+      artboards(report.projects.flatMap(({ pages }) => pages)),
     )) {
       if (error) report.errors.push(error);
       if (!check) continue;
@@ -214,15 +217,16 @@ export function inspectProject(
 }
 
 function selectedArtboards(
-  pages: PageInfo[],
+  projects: ProjectInfo[],
   options: ExportOptions,
   errors: Diagnostic[],
 ) {
+  const pages = projects.flatMap(({ pages }) => pages);
   const frames = artboards(pages);
   if (options.frame?.length) {
     const selected = new Set<string>();
     for (const selector of options.frame) {
-      const root = selector.split("/").slice(0, 2).join("/");
+      const root = selector.split("/").slice(0, 3).join("/");
       if (frames.some((frame) => frame.selector === root)) selected.add(root);
       else
         errors.push({
@@ -233,14 +237,24 @@ function selectedArtboards(
     }
     return frames.filter(({ selector }) => selected.has(selector));
   }
+  if (options.project) {
+    if (!projects.some(({ id }) => id === options.project)) {
+      errors.push({
+        code: "UNKNOWN_PROJECT",
+        message: `Unknown project: ${options.project}`,
+      });
+    }
+    return frames.filter(({ page }) => page.projectId === options.project);
+  }
   if (!options.page) return frames;
-  if (!pages.some(({ id }) => id === options.page)) {
+  const pageSelector = (page: PageInfo) => `${page.projectId}/${page.id}`;
+  if (!pages.some((page) => pageSelector(page) === options.page)) {
     errors.push({
       code: "UNKNOWN_PAGE",
       message: `Unknown page: ${options.page}`,
     });
   }
-  return frames.filter(({ page }) => page.id === options.page);
+  return frames.filter(({ page }) => pageSelector(page) === options.page);
 }
 
 function selectTargets(
@@ -269,7 +283,7 @@ function selectTargets(
     )
     .flatMap((selector) => {
       if (selector === frame.selector) return [frame];
-      const id = selector.split("/")[2];
+      const id = selector.split("/")[3];
       const nested = frame.root.nested?.find((entry) => entry.id === id);
       if (nested) return [target(nested)];
       errors.push({
@@ -393,7 +407,7 @@ export async function exportProject(
       const discovered = await registry(runtime);
       report.errors.push(...discovered.errors);
       const frames = selectedArtboards(
-        discovered.pages,
+        discovered.projects,
         options,
         report.errors,
       );
@@ -407,7 +421,7 @@ export async function exportProject(
         report.errors.push({
           code: "NO_FRAMES",
           message:
-            "No artboards found. Create a file in the configured designs glob.",
+            "No artboards found. Add a <Frame> inside a <Page> in the DesignKit entry.",
         });
       }
       const jobs = planJobs(targets, options, runtime.config, report.errors);

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { arch, platform } from "node:os";
 import { performance } from "node:perf_hooks";
@@ -22,21 +22,22 @@ async function measure(action) {
 }
 
 try {
-  await mkdir(join(project, "designs"));
   const results = [];
   for (const count of [1, 10, 100]) {
     // Small, fixed-size artboards keep this baseline focused on per-frame costs.
     await writeFile(
-      join(project, "designs/benchmark.design.tsx"),
+      join(project, "designkit.root.tsx"),
       `
-      import { definePage } from 'designkit';
-      export default definePage({
-        id: 'bench', name: 'Benchmark',
-        frames: Array.from({ length: ${count} }, (_, n) => ({
-          id: 'frame-' + n, name: 'Frame ' + n, width: 320, height: 240,
-          render: () => <div style={{ padding: 32, background: '#132b24', color: '#e9ffc2' }}>Frame {n}</div>,
-        })),
-      });
+      import { Root, Project, Page, Frame } from 'designkit';
+      export default function App() {
+        return <Root><Project id="benchmark" name="Benchmark"><Page id="bench" name="Frames">
+          {Array.from({ length: ${count} }, (_, n) => (
+            <Frame key={n} id={'frame-' + n} name={'Frame ' + n} width={320} height={240}>
+              <div style={{ padding: 32, background: '#132b24', color: '#e9ffc2' }}>Frame {n}</div>
+            </Frame>
+          ))}
+        </Page></Project></Root>;
+      }
     `,
     );
     const cold = await measure(() =>
@@ -48,7 +49,7 @@ try {
       verify(
         await exportProject(
           project,
-          { frame: ["bench/frame-0"], overwrite: true },
+          { frame: ["benchmark/bench/frame-0"], overwrite: true },
           session,
         ),
         1,

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { defineFrame, definePage, Frame, Stack, Text } from "designkit";
+import { Frame, Page, Stack, Text } from "designkit";
 import orbit from "../assets/orbit.svg";
 import "../styles/social.css";
 
@@ -35,16 +35,12 @@ function LaunchArtwork() {
   );
 }
 
-const launch = defineFrame({
-  id: "launch",
-  name: "Launch post",
-  width: 1080,
-  height: 1080,
-  render: LaunchArtwork,
-});
-
-export default definePage({
-  id: "social",
-  name: "Social Media",
-  frames: [launch],
-});
+export default function SocialPage() {
+  return (
+    <Page id="social" name="Social Media">
+      <Frame id="launch" name="Launch post" width={1080} height={1080}>
+        <LaunchArtwork />
+      </Frame>
+    </Page>
+  );
+}

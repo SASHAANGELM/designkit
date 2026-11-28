@@ -1,23 +1,12 @@
-export {
-  defineFrame,
-  definePage,
-  exportPresetSchema,
-  frameSchema,
-  idSchema,
-  pageSchema,
-} from "./definitions.js";
-export type {
-  ExportPreset,
-  ExportPresetInput,
-  FrameDefinition,
-  PageDefinition,
-} from "./definitions.js";
+export { exportPresetSchema, idSchema } from "./definitions.js";
+export type { ExportPreset, ExportPresetInput } from "./definitions.js";
+export { Root, Project, Page } from "./catalog.js";
+export type { RootProps, ProjectProps, PageProps } from "./catalog.js";
 export {
   Ellipse,
   Frame,
   Group,
   Image,
-  Page,
   Rectangle,
   Stack,
   Text,

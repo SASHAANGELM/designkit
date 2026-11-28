@@ -39,55 +39,57 @@ npm run setup
 ### 3. Export your first image
 
 ```sh
-npm run export -- --frame social/launch --scale 2
+npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
-Open `output/social/launch@2x.png` to see the result. The starter frame is 1080 × 1080 pixels, so exporting at 2× produces a 2160 × 2160 image. Add `--overwrite` when you're ready to replace that file.
+Open `output/field-notes/social/launch@2x.png` to see the result. The starter frame is 1080 × 1080 pixels, so exporting at 2× produces a 2160 × 2160 image. Add `--overwrite` when you're ready to replace that file.
 
 ### 4. Make it your own
 
 Run `npm run studio` to open the local preview. If your browser stays closed, open the URL printed in the terminal. In your editor, open `designs/social.design.tsx`, change the “Make room for ideas.” headline, and save. The preview updates automatically. Edit `styles/social.css` to change the colors or layout. Press Ctrl+C to stop Studio.
 
-| File or folder        | What goes there                                       |
-| --------------------- | ----------------------------------------------------- |
-| `designs/`            | Design pages and their frames in `*.design.tsx` files |
-| `styles/`             | CSS for your designs                                  |
-| `assets/`             | Local images and fonts                                |
-| `designkit.config.ts` | Project settings, such as export defaults             |
-| `output/`             | Generated image files                                 |
+| File or folder        | What goes there                                  |
+| --------------------- | ------------------------------------------------ |
+| `designkit.root.tsx`  | Entry component that declares projects and pages |
+| `designs/`            | Imported page and artwork components             |
+| `styles/`             | CSS for your designs                             |
+| `assets/`             | Local images and fonts                           |
+| `designkit.config.ts` | Workspace settings, such as export defaults      |
+| `output/`             | Generated image files                            |
 
 Run `npm run list` to find frame IDs and `npm run check` to validate your designs. Add `--format jpeg` or `--format webp` to the export command to change the image format.
 
 ## Add another design
 
-A **page** groups related designs. A **frame** is a fixed-size canvas that you can export as an image. Each `*.design.tsx` file default-exports one page, which can contain multiple frames. A frame's CLI selector combines its page ID and frame ID.
-
-For example, save this as `designs/announcements.design.tsx` in your project.
+A **project** groups pages, a **page** groups related designs, and a **frame** is a fixed-size canvas you can export as an image. The default component in `designkit.root.tsx` declares the hierarchy. This example shows a complete entry with one project. In the starter, add the new `<Project>` inside its existing `<Root>`.
 
 ```tsx
-import { defineFrame, definePage } from "designkit";
+import { Frame, Page, Project, Root } from "designkit";
 
-const banner = defineFrame({
-  id: "banner",
-  name: "Newsletter banner",
-  width: 1200,
-  height: 630,
-  background: "#132b24",
-  render: () => (
-    <h1 style={{ padding: 72, color: "#e9ffc2", fontSize: 96 }}>
-      Our next issue is out.
-    </h1>
-  ),
-});
-
-export default definePage({
-  id: "announcements",
-  name: "Announcements",
-  frames: [banner],
-});
+export default function App() {
+  return (
+    <Root>
+      <Project id="newsletter" name="Newsletter">
+        <Page id="announcements" name="Announcements">
+          <Frame
+            id="banner"
+            name="Newsletter banner"
+            width={1200}
+            height={630}
+            background="#132b24"
+          >
+            <h1 style={{ padding: 72, color: "#e9ffc2", fontSize: 96 }}>
+              Our next issue is out.
+            </h1>
+          </Frame>
+        </Page>
+      </Project>
+    </Root>
+  );
+}
 ```
 
-Export it with `npm run export -- --frame announcements/banner`. You can use regular HTML elements, your own React components, and Designkit's layout helpers in the same frame. [SDK and CLI reference](docs/SDK.md)
+Export it with `npm run export -- --frame newsletter/announcements/banner`. You can import page components into the entry and use regular HTML, React components, and Designkit layout helpers inside each frame. [SDK and CLI reference](docs/SDK.md)
 
 ## Try the example in this repository
 
@@ -98,11 +100,11 @@ If you want to explore before creating a project, build Designkit as shown above
 ```sh
 cd examples/basic
 node ../../packages/designkit/dist/cli.js setup
-node ../../packages/designkit/dist/cli.js export --frame social/launch --scale 2
+node ../../packages/designkit/dist/cli.js export --frame field-notes/social/launch --scale 2
 node ../../packages/designkit/dist/cli.js studio
 ```
 
-The image appears at `examples/basic/output/social/launch@2x.png`.
+The image appears at `examples/basic/output/field-notes/social/launch@2x.png`.
 
 ## Add Designkit to an existing React project
 
@@ -114,7 +116,7 @@ npx designkit setup
 npx designkit check
 ```
 
-`init` adds missing starter files and preserves your existing files, including `package.json` and its scripts. Use `npx designkit studio` to preview and `npx designkit export --frame social/launch` to export the starter if it was added.
+`init` adds missing starter files and preserves your existing files, including `package.json` and its scripts. Use `npx designkit studio` to preview and `npx designkit export --frame field-notes/social/launch` to export the starter if it was added.
 
 ## Troubleshooting and reference
 

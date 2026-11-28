@@ -34,6 +34,7 @@ test("creates a self-contained starter project in a new directory", async () => 
       "AGENTS.md",
       "README.md",
       "designkit.config.ts",
+      "designkit.root.tsx",
       "package.json",
       "tsconfig.json",
       "designs/social.design.tsx",
@@ -87,6 +88,7 @@ test("init preserves a project manifest, existing design and user files", async 
     "README.md": "# Existing app\n",
     ".gitignore": "*.log\n",
     "designs/social.design.tsx": "// My own artboard\n",
+    "designkit.root.tsx": "// My own entry\n",
   };
   for (const [path, source] of Object.entries(existing)) {
     await writeFile(join(project, path), source);

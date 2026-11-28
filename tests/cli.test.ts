@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -42,14 +42,19 @@ async function invoke(...args: string[]) {
   });
   expect(execution.stdout, execution.stderr).toMatch(/^\{[^\r\n]*\}\r?\n$/);
   const report = JSON.parse(execution.stdout);
-  expect(report).toMatchObject({ version: 1, command: args[0] });
+  expect(report).toMatchObject({ version: 2, command: args[0] });
   return { code: execution.code, stderr: execution.stderr, report };
 }
 
 test.each([
   {
     name: "combined page and frame selection",
-    args: ["--page", "social", "--frame", "social/launch"],
+    args: [
+      "--page",
+      "field-notes/social",
+      "--frame",
+      "field-notes/social/launch",
+    ],
   },
   { name: "unsupported image format", args: ["--format", "gif"] },
   { name: "zero scale", args: ["--scale", "0"] },
@@ -64,7 +69,7 @@ test.each([
 });
 
 test("lists and checks the sample, then exports nested and root JPEG/WebP files", async () => {
-  for (const dir of ["designs", "styles", "assets"]) {
+  for (const dir of ["designkit.root.tsx", "designs", "styles", "assets"]) {
     await cp(join(example, dir), join(project, dir), { recursive: true });
   }
   await writeFile(
@@ -80,18 +85,27 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
   expect(list.report).toMatchObject({
     ok: true,
     errors: [],
-    pages: [
+    projects: [
       {
-        id: "social",
-        source: "designs/social.design.tsx",
-        frames: [
+        id: "field-notes",
+        pages: [
           {
-            id: "launch",
-            width: 1080,
-            height: 1080,
-            nested: [{ id: "badge", width: 264, height: 56 }],
+            id: "social",
+            source: "designkit.root.tsx",
+            frames: [
+              {
+                id: "launch",
+                width: 1080,
+                height: 1080,
+                nested: [{ id: "badge", width: 264, height: 56 }],
+              },
+            ],
           },
         ],
+      },
+      {
+        id: "studio",
+        pages: [{ id: "announcements", frames: [{ id: "banner" }] }],
       },
     ],
   });
@@ -112,9 +126,9 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
   const webp = await invoke(
     "export",
     "--frame",
-    "social/launch",
+    "field-notes/social/launch",
     "--frame",
-    "social/launch/badge",
+    "field-notes/social/launch/badge",
     "--format",
     "webp",
     "--scale",
@@ -125,16 +139,16 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
   expect(webp.code, JSON.stringify(webp.report)).toBe(0);
   expect(webp.report.files).toEqual([
     {
-      selector: "social/launch",
-      path: "exports/social/launch@0.5x.webp",
+      selector: "field-notes/social/launch",
+      path: "exports/field-notes/social/launch@0.5x.webp",
       width: 540,
       height: 540,
       format: "webp",
       scale: 0.5,
     },
     {
-      selector: "social/launch/badge",
-      path: "exports/social/launch/badge@0.5x.webp",
+      selector: "field-notes/social/launch/badge",
+      path: "exports/field-notes/social/launch/badge@0.5x.webp",
       width: 132,
       height: 28,
       format: "webp",
@@ -156,12 +170,18 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
     .toBuffer();
   expect(corner[3]).toBe(0);
 
-  const jpeg = await invoke("export", "--page", "social", "--format", "jpeg");
+  const jpeg = await invoke(
+    "export",
+    "--page",
+    "field-notes/social",
+    "--format",
+    "jpeg",
+  );
   expect(jpeg.code, JSON.stringify(jpeg.report)).toBe(0);
   expect(jpeg.report.files).toEqual([
     {
-      selector: "social/launch",
-      path: "exports/social/launch.jpeg",
+      selector: "field-notes/social/launch",
+      path: "exports/field-notes/social/launch.jpeg",
       width: 1080,
       height: 1080,
       format: "jpeg",
@@ -196,37 +216,28 @@ test("exports successful presets in a partial batch and blocks off-origin assets
     if (!address || typeof address === "string")
       throw new Error("Expected an ephemeral server port");
     const externalImage = `http://127.0.0.1:${address.port}/external.svg`;
-    await mkdir(join(project, "designs"));
     await writeFile(
-      join(project, "designs", "cases.design.tsx"),
+      join(project, "designkit.root.tsx"),
       `
-      import { definePage, defineFrame, Frame } from 'designkit';
-      export default definePage({
-        id: 'cases', name: 'Batch cases', frames: [
-          defineFrame({
-            id: 'valid', name: 'Valid', width: 120, height: 100,
-            exports: [{ format: 'png', scale: 2 }],
-            render: () => <>
-              <Frame id="chosen" width={31} height={42} background="gold"
-                exports={[{ format: 'webp', quality: 80 }]} />
-              <Frame id="ignored" width={10} height={10} />
-            </>,
-          }),
-          defineFrame({
-            id: 'collision', name: 'Collision', width: 48, height: 48,
-            exports: [{ format: 'jpeg', quality: 75 }, { format: 'jpeg', quality: 90 }],
-            render: () => null,
-          }),
-          defineFrame({
-            id: 'local', name: 'Missing local file', width: 48, height: 48,
-            render: () => <img src="/missing-designkit-asset.svg" alt="" />,
-          }),
-          defineFrame({
-            id: 'remote', name: 'Off-origin file', width: 48, height: 48,
-            render: () => <img src=${JSON.stringify(externalImage)} alt="" />,
-          }),
-        ],
-      });
+      import { Root, Project, Page, Frame } from 'designkit';
+      export default function App() {
+        return <Root><Project id="test" name="Test"><Page id="cases" name="Batch cases">
+          <Frame id="valid" name="Valid" width={120} height={100}
+            exports={[{ format: 'png', scale: 2 }]}>
+            <Frame id="chosen" width={31} height={42} background="gold"
+              exports={[{ format: 'webp', quality: 80 }]} />
+            <Frame id="ignored" width={10} height={10} />
+          </Frame>
+          <Frame id="collision" name="Collision" width={48} height={48}
+            exports={[{ format: 'jpeg', quality: 75 }, { format: 'jpeg', quality: 90 }]} />
+          <Frame id="local" name="Missing local file" width={48} height={48}>
+            <img src="/missing-designkit-asset.svg" alt="" />
+          </Frame>
+          <Frame id="remote" name="Off-origin file" width={48} height={48}>
+            <img src=${JSON.stringify(externalImage)} alt="" />
+          </Frame>
+        </Page></Project></Root>;
+      }
     `,
     );
     const { code, report } = await invoke("export", "--all");
@@ -234,16 +245,16 @@ test("exports successful presets in a partial batch and blocks off-origin assets
     expect(report.ok).toBe(false);
     expect(report.files).toEqual([
       {
-        selector: "cases/valid",
-        path: "output/cases/valid@2x.png",
+        selector: "test/cases/valid",
+        path: "output/test/cases/valid@2x.png",
         width: 240,
         height: 200,
         format: "png",
         scale: 2,
       },
       {
-        selector: "cases/valid/chosen",
-        path: "output/cases/valid/chosen.webp",
+        selector: "test/cases/valid/chosen",
+        path: "output/test/cases/valid/chosen.webp",
         width: 31,
         height: 42,
         format: "webp",
@@ -251,29 +262,28 @@ test("exports successful presets in a partial batch and blocks off-origin assets
       },
     ]);
     expect(report.errors).toHaveLength(3);
-    expect((await readdir(join(project, "output", "cases"))).sort()).toEqual([
-      "valid",
-      "valid@2x.png",
-    ]);
-    expect(await readdir(join(project, "output", "cases", "valid"))).toEqual([
-      "chosen.webp",
-    ]);
+    expect(
+      (await readdir(join(project, "output", "test", "cases"))).sort(),
+    ).toEqual(["valid", "valid@2x.png"]);
+    expect(
+      await readdir(join(project, "output", "test", "cases", "valid")),
+    ).toEqual(["chosen.webp"]);
     expect(report.errors).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           code: "OUTPUT_COLLISION",
-          selector: "cases/collision",
+          selector: "test/cases/collision",
         }),
         expect.objectContaining({
           code: "RENDER_FAILED",
-          selector: "cases/local",
-          source: "designs/cases.design.tsx",
+          selector: "test/cases/local",
+          source: "designkit.root.tsx",
           message: expect.stringContaining("missing-designkit-asset.svg"),
         }),
         expect.objectContaining({
           code: "RENDER_FAILED",
-          selector: "cases/remote",
-          source: "designs/cases.design.tsx",
+          selector: "test/cases/remote",
+          source: "designkit.root.tsx",
           message: expect.stringContaining(externalImage),
         }),
       ]),
@@ -285,3 +295,99 @@ test("exports successful presets in a partial batch and blocks off-origin assets
     });
   }
 }, 30_000);
+
+test("scopes repeated page and frame IDs by project in a custom entry", async () => {
+  await writeFile(
+    join(project, "designkit.config.ts"),
+    'export default { entry: "My App.tsx" };',
+  );
+  await writeFile(
+    join(project, "My App.tsx"),
+    `
+    import { useState } from 'react';
+    import { Root, Project, Page, Frame } from 'designkit';
+
+    function Artwork() {
+      throw new Error("Unselected artwork should never mount");
+    }
+
+    function SocialPage({ broken }: { broken?: boolean }) {
+      const [name] = useState("Social");
+      return <Page id="social" name={name}>
+        <Frame id="launch" name="Launch" width={80} height={64}>
+          {broken ? <Artwork /> : <div>Launch</div>}
+        </Frame>
+      </Page>;
+    }
+
+    export default function App() {
+      return <Root>
+        <Project id="first" name="First"><SocialPage /></Project>
+        <Project id="second" name="Second"><SocialPage broken /></Project>
+      </Root>;
+    }
+  `,
+  );
+  const selected = await invoke("export", "--project", "first");
+  expect(selected.report).toMatchObject({
+    ok: true,
+    files: [
+      {
+        selector: "first/social/launch",
+        path: "output/first/social/launch.png",
+      },
+    ],
+    errors: [],
+  });
+  const check = await invoke("check");
+  expect(check.report).toMatchObject({
+    ok: false,
+    projects: [
+      {
+        id: "first",
+        pages: [
+          {
+            id: "social",
+            source: "My App.tsx",
+            frames: [{ id: "launch", nested: [] }],
+          },
+        ],
+      },
+      { id: "second", pages: [{ id: "social", frames: [{ id: "launch" }] }] },
+    ],
+    errors: [{ code: "RENDER_FAILED", selector: "second/social/launch" }],
+  });
+}, 30_000);
+
+test("reports duplicate IDs within their own scopes", async () => {
+  await writeFile(
+    join(project, "designkit.root.tsx"),
+    `
+    import { Root, Project, Page, Frame } from 'designkit';
+    export default function App() {
+      return <Root>
+        <Project id="duplicate" name="First" />
+        <Project id="duplicate" name="Second" />
+        <Project id="valid" name="Valid">
+          <Page id="social" name="First" />
+          <Page id="social" name="Second" />
+          <Page id="other" name="Other">
+            <Frame id="launch" name="First" width={80} height={64} />
+            <Frame id="launch" name="Second" width={80} height={64} />
+          </Page>
+        </Project>
+      </Root>;
+    }
+  `,
+  );
+  const { report } = await invoke("list");
+  expect(report).toMatchObject({
+    ok: false,
+    projects: [{ id: "valid", pages: [{ id: "other", frames: [] }] }],
+    errors: [
+      { code: "DUPLICATE_PROJECT", selector: "duplicate" },
+      { code: "DUPLICATE_PAGE", selector: "valid/social" },
+      { code: "DUPLICATE_FRAME", selector: "valid/other/launch" },
+    ],
+  });
+});

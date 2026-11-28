@@ -24,7 +24,7 @@ const filePath = relativePath.refine(
 );
 
 const projectSchema = z.strictObject({
-  designs: relativePath.default("designs/**/*.design.tsx"),
+  entry: filePath.default("designkit.root.tsx"),
   output: filePath.default("output"),
   globalCss: filePath.optional(),
   studio: z
@@ -37,8 +37,13 @@ const projectSchema = z.strictObject({
 export type ProjectConfig = z.input<typeof projectSchema>;
 export type LoadedProject = z.output<typeof projectSchema> & { root: string };
 
-async function projectFile(root: string, path: string) {
-  const absolute = await realpath(resolve(root, path));
+export async function projectFile(root: string, path: string) {
+  const absolute = await realpath(resolve(root, path)).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") throw new Error(`File not found: ${path}`);
+      throw error;
+    },
+  );
   if (!isInside(root, absolute) || !(await stat(absolute)).isFile()) {
     throw new Error(`Expected a file inside the project: ${path}`);
   }

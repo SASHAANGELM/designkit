@@ -1,24 +1,43 @@
 import { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-import sources from "virtual:designkit-registry";
-import { Frame, pageSchema } from "./index.js";
+import loadEntry, { source } from "virtual:designkit-registry";
+import { CatalogContext } from "./catalog.js";
+import { idSchema } from "./definitions.js";
 import { inspectNested } from "./nested.js";
-import type { PageInfo, RegistryReport } from "./render-types.js";
+import type { FrameInfo, RegistryReport, RootInfo } from "./render-types.js";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 window.designkitRender = { status: "loading" };
 
+const discovering = location.pathname === "/registry";
+
 function fail(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  window.designkitRender = { status: "error", error: message };
+  window.designkitRender = discovering
+    ? {
+        status: "ready",
+        registry: {
+          projects: [],
+          errors: [{ code: "INVALID_DESIGN", source, message }],
+        },
+      }
+    : { status: "error", error: message };
 }
 
 const nextPaint = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-function Readiness() {
+function Readiness({ selector }: { selector: string }) {
   useLayoutEffect(() => {
     async function ready() {
+      const roots = app.querySelectorAll("[data-designkit-root]");
+      if (roots.length !== 1) {
+        throw new Error(
+          roots.length
+            ? `Multiple artboards match: ${selector}`
+            : `Unknown frame: ${selector}`,
+        );
+      }
       await nextPaint();
       await document.fonts.ready;
       for (const font of document.fonts) {
@@ -41,132 +60,121 @@ function Readiness() {
       );
       await nextPaint();
       if (window.designkitRender?.status === "loading") {
-        const nested = inspectNested(
-          app.querySelector("[data-designkit-root]")!,
-        );
+        const nested = inspectNested(roots[0]);
         window.designkitRender = { status: "ready", nested };
       }
     }
     void ready().catch(fail);
+  }, [selector]);
+  return null;
+}
+
+function readCatalog(): RegistryReport {
+  const roots = app.querySelectorAll("[data-designkit-catalog]");
+  if (roots.length !== 1) {
+    throw new Error("The entry component must render exactly one <Root>.");
+  }
+  const errors: RegistryReport["errors"] = [];
+  function collect<T extends Pick<FrameInfo, "id" | "name">>(
+    parent: Element,
+    attribute: string,
+    kind: string,
+    prefix: string,
+  ) {
+    const items = new Map<string, { metadata: T; element: Element }>();
+    const duplicates = new Set<string>();
+    for (const element of parent.querySelectorAll(`[${attribute}]`)) {
+      const metadata = JSON.parse(element.getAttribute(attribute)!) as T;
+      if (items.has(metadata.id)) {
+        if (!duplicates.has(metadata.id)) {
+          const selector = prefix + metadata.id;
+          errors.push({
+            code: `DUPLICATE_${kind.toUpperCase()}`,
+            message: `Duplicate ${kind} ID "${metadata.id}" at "${selector}"`,
+            selector,
+            source,
+          });
+        }
+        duplicates.add(metadata.id);
+      }
+      items.set(metadata.id, { metadata, element });
+    }
+    return Array.from(items.values()).filter(
+      ({ metadata }) => !duplicates.has(metadata.id),
+    );
+  }
+  type Named = Pick<FrameInfo, "id" | "name">;
+  const projects = collect<Named>(
+    roots[0],
+    "data-designkit-project",
+    "project",
+    "",
+  ).map(({ metadata: project, element }) => ({
+    ...project,
+    pages: collect<Named>(
+      element,
+      "data-designkit-page",
+      "page",
+      project.id + "/",
+    ).map(({ metadata: page, element }) => ({
+      ...page,
+      projectId: project.id,
+      source,
+      frames: collect<RootInfo>(
+        element,
+        "data-designkit-artboard",
+        "frame",
+        `${project.id}/${page.id}/`,
+      ).map(({ metadata }) => metadata),
+    })),
+  }));
+  return { projects, errors };
+}
+
+function Discovery() {
+  useLayoutEffect(() => {
+    window.designkitRender = { status: "ready", registry: readCatalog() };
   }, []);
   return null;
 }
 
-async function discover() {
-  const report: RegistryReport = { pages: [], errors: [] };
-  const loaded = await Promise.all(
-    sources.map(async ({ source, load }) => {
-      try {
-        return { source, page: pageSchema.parse((await load()).default) };
-      } catch (error) {
-        report.errors.push({
-          code: "INVALID_DESIGN",
-          source,
-          message: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-      }
-    }),
-  );
-  const byId = new Map<string, NonNullable<(typeof loaded)[number]>>();
-  const duplicateIds = new Set<string>();
-  for (const entry of loaded) {
-    if (!entry) continue;
-    const { page, source } = entry;
-    const previous = byId.get(page.id);
-    if (previous) {
-      duplicateIds.add(page.id);
-      report.errors.push({
-        code: "DUPLICATE_PAGE",
-        source,
-        message: `Duplicate page ID "${page.id}" in ${previous.source} and ${source}`,
-      });
-      continue;
-    }
-    byId.set(page.id, entry);
-    const metadata: PageInfo = {
-      id: page.id,
-      name: page.name,
-      source,
-      frames: page.frames.map(({ render: component, ...frame }) => {
-        void component;
-        return frame;
-      }),
-    };
-    report.pages.push(metadata);
-  }
-  report.pages = report.pages.filter(({ id }) => !duplicateIds.has(id));
-  report.errors.sort((first, second) =>
-    (first.source ?? "").localeCompare(second.source ?? "", "en"),
-  );
-
-  return report;
-}
-
-async function resolveSource(pageId: string) {
-  const iframe = document.createElement("iframe");
-  iframe.hidden = true;
-  iframe.src = "/registry";
-  document.body.append(iframe);
-  try {
-    for (let attempt = 0; attempt < 150; attempt++) {
-      const state = iframe.contentWindow?.designkitRender;
-      if (state?.status === "ready")
-        return (
-          state.registry?.pages.find(({ id }) => id === pageId)?.source ?? null
-        );
-      if (state?.status === "error") throw new Error(state.error);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error("Registry did not become ready");
-  } finally {
-    iframe.remove();
-  }
-}
-
 async function main() {
-  if (location.pathname === "/registry") {
-    window.designkitRender = { status: "ready", registry: await discover() };
+  if (!discovering) await import("virtual:designkit-css");
+  const { default: Entry } = await loadEntry();
+  if (!Entry)
+    throw new Error(`${source} must default-export an app component.`);
+  const root = createRoot(app, { onUncaughtError: fail });
+  if (discovering) {
+    root.render(
+      <CatalogContext.Provider value={{ scope: "entry" }}>
+        <Entry />
+        <Discovery />
+      </CatalogContext.Provider>,
+    );
     return;
   }
 
-  const [, , pageId, frameId, ...extra] = location.pathname.split("/");
-  let source = new URLSearchParams(location.search).get("source");
-  if (!source) source = await resolveSource(pageId);
-  await import("virtual:designkit-css");
-  const entry = sources.find((entry) => entry.source === source);
-  const page = entry && pageSchema.parse((await entry.load()).default);
-  const frame =
-    page && page.id === pageId && page.frames.find(({ id }) => id === frameId);
-  if (!frame || extra.length)
-    throw new Error(`Unknown frame: ${pageId}/${frameId}`);
-
+  const [, , project, page, frame, ...extra] = location.pathname.split("/");
+  const selector = [project, page, frame].join("/");
+  if (
+    extra.length ||
+    [project, page, frame].some((id) => !idSchema.safeParse(id).success)
+  ) {
+    throw new Error(`Unknown frame: ${selector}`);
+  }
   if (new URLSearchParams(location.search).has("static")) {
     const style = document.createElement("style");
     style.textContent =
       "*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}";
     document.head.append(style);
   }
-  const Component = frame.render;
-  createRoot(app, { onUncaughtError: fail }).render(
-    <>
-      <Frame
-        data-designkit-root
-        id={frame.id}
-        name={frame.name}
-        width={frame.width}
-        height={frame.height}
-        background={frame.background}
-        style={{
-          position: "relative",
-          boxSizing: "border-box",
-          overflow: "hidden",
-        }}
-      >
-        <Component />
-      </Frame>
-      <Readiness />
-    </>,
+  root.render(
+    <CatalogContext.Provider
+      value={{ scope: "entry", selection: { project, page, frame } }}
+    >
+      <Entry />
+      <Readiness selector={selector} />
+    </CatalogContext.Provider>,
   );
 }
 

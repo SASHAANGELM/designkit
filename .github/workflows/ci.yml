@@ -44,7 +44,7 @@ jobs:
             npm run typecheck
             npm run list -- --json
             npm run check -- --json
-            npm run export -- --frame social/launch --scale 2 --json
+            npm run export -- --frame field-notes/social/launch --scale 2 --json
           } finally {
             Pop-Location
           }

@@ -13,7 +13,12 @@ async function withStudio(
 ) {
   const project = await mkdtemp(join(example, ".studio-test-"));
   try {
-    for (const directory of ["designs", "styles", "assets"]) {
+    for (const directory of [
+      "designkit.root.tsx",
+      "designs",
+      "styles",
+      "assets",
+    ]) {
       await cp(join(example, directory), join(project, directory), {
         recursive: true,
       });
@@ -51,27 +56,41 @@ test("protects Studio exports and matches the headless CLI pipeline", async () =
         body: JSON.stringify(payload),
       });
     expect(
-      (await request({ selector: "social/launch" }, "http://127.0.0.1:9"))
-        .status,
+      (
+        await request(
+          { selector: "field-notes/social/launch" },
+          "http://127.0.0.1:9",
+        )
+      ).status,
     ).toBe(403);
     expect(
-      (await request({ selector: "social/launch" }, origin, "wrong")).status,
+      (
+        await request(
+          { selector: "field-notes/social/launch" },
+          origin,
+          "wrong",
+        )
+      ).status,
     ).toBe(403);
     expect(
-      (await request({ selector: "social/launch", path: "../elsewhere" }))
-        .status,
+      (
+        await request({
+          selector: "field-notes/social/launch",
+          path: "../elsewhere",
+        })
+      ).status,
     ).toBe(400);
     expect((await request({ selector: "../outside" })).status).toBe(400);
     expect((await request({ selector: "x".repeat(10_000) })).status).toBe(413);
 
-    const response = await request({ selector: "social/launch" });
+    const response = await request({ selector: "field-notes/social/launch" });
     const studio = await response.json();
     expect(response.status, JSON.stringify(studio)).toBe(200);
     expect(studio.errors).toEqual([]);
-    const image = join(project, "output/social/launch.png");
+    const image = join(project, "output/field-notes/social/launch.png");
     const bytes = await readFile(image);
     const cli = await exportProject(project, {
-      frame: ["social/launch"],
+      frame: ["field-notes/social/launch"],
       overwrite: true,
     });
     expect(cli.errors).toEqual([]);
@@ -87,8 +106,8 @@ test("lays out the Studio workspace and opens export settings from the header", 
     await writeFile(
       sourcePath,
       source.replace(
-        "frames: [launch]",
-        'frames: [launch, defineFrame({ ...launch, id: "banner", name: "Banner", height: 450 })]',
+        "</Page>",
+        '<Frame id="banner" name="Banner" width={1080} height={450} /></Page>',
       ),
     );
 
@@ -161,7 +180,7 @@ test("updates Studio discovery on source edits, additions and deletions", async 
         .getByRole("button", { name: "Social Media", exact: true })
         .waitFor();
       await page
-        .locator('iframe[src^="/render/social/launch?"]')
+        .locator('iframe[src^="/render/field-notes/social/launch"]')
         .first()
         .waitFor({ state: "attached" });
       const badge = page.getByRole("button", {
@@ -171,7 +190,7 @@ test("updates Studio discovery on source edits, additions and deletions", async 
       await badge.press("Enter");
       const inspector = page.getByRole("complementary", { name: "Inspector" });
       await inspector
-        .getByText("social/launch/badge", { exact: true })
+        .getByText("field-notes/social/launch/badge", { exact: true })
         .waitFor();
       const zoom = page.getByLabel("Zoom level");
       const before = await zoom.textContent();
@@ -181,11 +200,15 @@ test("updates Studio discovery on source edits, additions and deletions", async 
         .getByRole("button", { name: "Export selected" })
         .press("Enter");
       await inspector
-        .getByText("output/social/launch/badge.png", { exact: true })
+        .getByText("output/field-notes/social/launch/badge.png", {
+          exact: true,
+        })
         .waitFor();
       expect(
         (
-          await readFile(join(project, "output/social/launch/badge.png"))
+          await readFile(
+            join(project, "output/field-notes/social/launch/badge.png"),
+          )
         ).readUInt32BE(16),
       ).toBe(264);
       const sourcePath = join(project, "designs/social.design.tsx");
@@ -197,17 +220,35 @@ test("updates Studio discovery on source edits, additions and deletions", async 
       await page
         .getByRole("button", { name: "Social Posts", exact: true })
         .waitFor();
+      await page.getByRole("button", { name: "Studio Graphics" }).click();
+      await page.getByRole("button", { name: "Newsletter banner" }).waitFor();
+      await page
+        .getByRole("button", { name: "Field Notes", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Social Posts", exact: true })
+        .waitFor();
+
       const added = join(project, "designs/new.design.tsx");
       await writeFile(
         added,
-        `import { definePage } from 'designkit'; export default definePage({ id: 'new', name: 'Second page', frames: [] });`,
+        `import { Page } from 'designkit'; export default function NewPage() { return <Page id="new" name="Second page" />; }`,
       );
-      await page
-        .getByRole("button", { name: "Second page", exact: true })
-        .waitFor();
+      const rootPath = join(project, "designkit.root.tsx");
+      const root = await readFile(rootPath, "utf8");
+      expect(
+        await page.getByRole("button", { name: "Second page" }).count(),
+      ).toBe(0);
+      await writeFile(
+        rootPath,
+        'import NewPage from "./designs/new.design.js";\n' +
+          root.replace("<SocialPage />", "<SocialPage /><NewPage />"),
+      );
+      await page.getByRole("button", { name: "Second page" }).waitFor();
+      await writeFile(rootPath, root);
       await rm(added);
       await page
-        .getByRole("button", { name: "Second page", exact: true })
+        .getByRole("button", { name: "Second page" })
         .waitFor({ state: "detached" });
     } finally {
       await browser.close();

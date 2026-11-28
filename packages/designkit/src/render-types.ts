@@ -21,10 +21,17 @@ export interface RootInfo extends FrameInfo {
 }
 
 export interface PageInfo {
+  projectId: string;
   id: string;
   name: string;
   source: string;
   frames: RootInfo[];
+}
+
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  pages: PageInfo[];
 }
 
 export interface Diagnostic {
@@ -35,7 +42,7 @@ export interface Diagnostic {
 }
 
 export interface RegistryReport {
-  pages: PageInfo[];
+  projects: ProjectInfo[];
   errors: Diagnostic[];
 }
 
