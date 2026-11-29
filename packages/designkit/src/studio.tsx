@@ -19,7 +19,7 @@ import type {
   RenderState,
   RootInfo,
 } from "./render-types.js";
-import { ThreadsPanel, useStudioThreads } from "./studio-threads.js";
+import { ThreadPin, ThreadsPanel, useStudioThreads } from "./studio-threads.js";
 import { Button } from "./studio-ui/button.js";
 import { NativeSelect } from "./studio-ui/native-select.js";
 import {
@@ -892,10 +892,11 @@ function Studio() {
   const [focusRequest, setFocusRequest] = useState<Bounds>();
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [isDragging, setDragging] = useState(false);
-  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [threadsOpen, setThreadsOpen] = useState(true);
   const [placingThread, setPlacingThread] = useState(false);
   const [threadDraft, setThreadDraft] = useState<ThreadAnchor>();
   const [selectedThread, setSelectedThread] = useState<DesignThread>();
+  const [threadFocus, setThreadFocus] = useState<DesignThread>();
   const [movingThread, setMovingThread] = useState(false);
   const threadId = selectedThread?.id;
   const threadsToggle = useRef<HTMLButtonElement | null>(null);
@@ -1038,6 +1039,7 @@ function Studio() {
   }
 
   function clearThreadSelection() {
+    setThreadFocus(undefined);
     cancelThreadPlacement();
     setSelectedThread(undefined);
   }
@@ -1055,21 +1057,69 @@ function Studio() {
     threadsToggle.current?.focus();
   }
 
-  function selectThread(thread?: DesignThread) {
-    clearThreadSelection();
+  function showSavedThread(thread: DesignThread) {
+    cancelThreadPlacement();
     setSelectedThread(thread);
   }
 
-  function placeThreadPin(clientX: number, clientY: number) {
+  function selectThread(thread?: DesignThread) {
+    clearThreadSelection();
+    if (!thread) return;
+    if (
+      focused &&
+      pageKey &&
+      !describeThread(thread.anchor).point &&
+      thread.anchor.selector.split("/").slice(0, 2).join("/") === pageKey
+    )
+      navigate("page", pageKey);
+    setSelectedThread(thread);
+    setThreadFocus(thread);
+  }
+
+  const focusContext = threadFocus && describeThread(threadFocus.anchor);
+  const pendingNested =
+    focusContext?.warning === "Waiting for the frame preview.";
+  const fallbackBounds =
+    threadFocus?.anchor.kind === "frame" && pendingNested
+      ? boundsForFrame(
+          threadFocus.anchor.selector.split("/").slice(0, 3).join("/"),
+        )
+      : undefined;
+  const focusX =
+    focusContext?.point?.x ??
+    (fallbackBounds && fallbackBounds.x + fallbackBounds.width / 2);
+  const focusY =
+    focusContext?.point?.y ??
+    (fallbackBounds && fallbackBounds.y + fallbackBounds.height / 2);
+
+  const popupAnchor = threadDraft ?? selectedThread?.anchor;
+  const popupPoint = popupAnchor && describeThread(popupAnchor).point;
+  const popupScreenPoint = popupPoint && {
+    x: view.x + popupPoint.x * view.scale,
+    y: view.y + popupPoint.y * view.scale,
+  };
+
+  function anchorAt(
+    clientX: number,
+    clientY: number,
+  ): ThreadAnchor | undefined {
     if (!pageKey || !canvas.current) return;
     const canvasBox = canvas.current.getBoundingClientRect();
+    if (
+      clientX < canvasBox.left ||
+      clientX >= canvasBox.right ||
+      clientY < canvasBox.top ||
+      clientY >= canvasBox.bottom
+    )
+      return;
     const point = {
       x: (clientX - canvasBox.left - view.x) / view.scale,
       y: (clientY - canvasBox.top - view.y) / view.scale,
     };
     const artboard = document
-      .elementFromPoint(clientX, clientY)
-      ?.closest<HTMLElement>("[data-artboard]");
+      .elementsFromPoint(clientX, clientY)
+      .map((element) => element.closest<HTMLElement>("[data-artboard]"))
+      .find(Boolean);
     const placement = visiblePositions.find(
       ({ frame }) => frame.id === artboard?.dataset.artboard,
     );
@@ -1092,24 +1142,28 @@ function Studio() {
         ({ id, exportError }) => id === hit && !exportError,
       );
       const bounds = boundsOf(placement, nested);
-      setThreadDraft({
+      return {
         kind: "frame",
         selector: nested ? `${root}/${nested.id}` : root,
         x: Math.min(bounds.width, Math.max(0, round(point.x - bounds.x))),
         y: Math.min(bounds.height, Math.max(0, round(point.y - bounds.y))),
         width: bounds.width,
         height: bounds.height,
-      });
-    } else if (!focused) {
-      setThreadDraft({
+      };
+    }
+    if (!focused)
+      return {
         kind: "page",
         selector: pageKey,
         x: round(point.x),
         y: round(point.y),
-      });
-    } else {
-      return;
-    }
+      };
+  }
+
+  function placeThreadPin(clientX: number, clientY: number) {
+    const anchor = anchorAt(clientX, clientY);
+    if (!anchor) return;
+    setThreadDraft(anchor);
     setPlacingThread(false);
     if (!movingThread) setSelectedThread(undefined);
   }
@@ -1177,9 +1231,7 @@ function Studio() {
 
   useEffect(() => stopAnimation, []);
 
-  function fit(bounds: Bounds, { page = false, animate = false } = {}) {
-    const element = canvas.current;
-    if (!element || bounds.width <= 0 || bounds.height <= 0) return;
+  function canvasArea(element: HTMLDivElement) {
     let top = 62;
     const padding = 26;
     let left = padding;
@@ -1195,6 +1247,13 @@ function Studio() {
         left = panel.offsetLeft + panel.offsetWidth + padding;
       else right = panel.offsetLeft - padding;
     }
+    return { left, right, top, bottom };
+  }
+
+  function fit(bounds: Bounds, { page = false, animate = false } = {}) {
+    const element = canvas.current;
+    if (!element || bounds.width <= 0 || bounds.height <= 0) return;
+    const { left, right, top, bottom } = canvasArea(element);
     const fitScale = Math.min(
       (right - left) / bounds.width,
       (bottom - top) / bounds.height,
@@ -1267,6 +1326,21 @@ function Studio() {
     route.legacy,
     selectedNested,
   ]);
+
+  useLayoutEffect(() => {
+    if (!threadFocus) return;
+    if (focusX !== undefined && focusY !== undefined && canvas.current) {
+      const { left, right, top, bottom } = canvasArea(canvas.current);
+      const verticalPosition = canvas.current.clientWidth <= 660 ? 0.24 : 0.5;
+      stopAnimation();
+      setView(({ scale }) => ({
+        scale,
+        x: (left + right) / 2 - focusX * scale,
+        y: top + (bottom - top) * verticalPosition - focusY * scale,
+      }));
+    }
+    if (!pendingNested) setThreadFocus(undefined);
+  }, [threadFocus, focusX, focusY, pendingNested, focused]);
 
   useEffect(() => {
     const restore = () => {
@@ -1790,6 +1864,7 @@ function Studio() {
               className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus:outline-none data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"
               data-focused={focused || undefined}
               data-placing-thread={placingThread || undefined}
+              data-thread-canvas
               style={{
                 cursor: placingThread && !isDragging ? "crosshair" : undefined,
                 backgroundPosition: focused
@@ -1887,22 +1962,31 @@ function Studio() {
                   const { point } = describeThread(thread.anchor);
                   if (!point) return null;
                   return (
-                    <Button
+                    <ThreadPin
                       key={thread.id}
-                      variant={thread.id === threadId ? "default" : "outline"}
-                      className="absolute z-1 size-6 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-md"
-                      style={{
-                        left: view.x + point.x * view.scale,
-                        top: view.y + point.y * view.scale,
-                        pointerEvents: placingThread ? "none" : undefined,
+                      point={{
+                        x: view.x + point.x * view.scale,
+                        y: view.y + point.y * view.scale,
                       }}
-                      aria-label={`Thread pin ${index + 1}${thread.status === "resolved" ? ", resolved" : ""}`}
-                      aria-pressed={thread.id === threadId}
+                      number={index + 1}
+                      selected={thread.id === threadId}
+                      resolved={thread.status === "resolved"}
                       disabled={threadStore.busy || placingThread}
-                      onClick={() => selectThread(thread)}
-                    >
-                      {index + 1}
-                    </Button>
+                      placing={placingThread}
+                      onSelect={() => selectThread(thread)}
+                      onDrop={async (x, y) => {
+                        const anchor = anchorAt(x, y);
+                        if (!anchor) return;
+                        const result = await threadStore.save({
+                          action: "reattach",
+                          id: thread.id,
+                          revision: thread.revision,
+                          anchor,
+                        });
+                        if (result && thread.id === threadId)
+                          showSavedThread(result);
+                      }}
+                    />
                   );
                 })}
               {threadsOpen &&
@@ -1913,7 +1997,7 @@ function Studio() {
                   return (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute z-1 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-solid border-white bg-studio-primary shadow-md"
+                      className="pointer-events-none absolute z-1 size-6 -translate-x-1/2 translate-y-[-85%] rotate-45 rounded-t-full rounded-bl-full border-2 border-solid border-white bg-studio-primary shadow-md"
                       style={{
                         left: view.x + point.x * view.scale,
                         top: view.y + point.y * view.scale,
@@ -1976,6 +2060,34 @@ function Studio() {
                 Threads
               </Button>
             </div>
+          </>
+        )}
+        {page && (destination === "page" || (focused && threadsOpen)) && (
+          <nav
+            className={
+              panelClass +
+              " left-3 w-[clamp(142px,16vw,210px)] px-2 py-3" +
+              (threadsOpen ? " flex flex-col gap-2 overflow-hidden" : "")
+            }
+            aria-labelledby={focused ? "dk-threads-title" : "dk-frames-heading"}
+            ref={frameList}
+          >
+            {destination === "page" && (
+              <div
+                className={
+                  threadsOpen ? "max-h-[45%] shrink-0 overflow-auto" : undefined
+                }
+              >
+                <h2
+                  id="dk-frames-heading"
+                  className={panelTitleClass + " px-[7px]"}
+                  title="Shift-click or Ctrl/Command-click to select multiple frames"
+                >
+                  Frames
+                </h2>
+                <ul className={navigationListClass}>{frameItems("page")}</ul>
+              </div>
+            )}
             {threadsOpen && pageKey && (
               <ThreadsPanel
                 key={pageKey}
@@ -1988,6 +2100,11 @@ function Studio() {
                 describe={describeThread}
                 onClose={closeThreads}
                 onSelect={selectThread}
+                onSaved={showSavedThread}
+                viewport={canvas}
+                sidebar={frameList}
+                inspector={inspector}
+                screenPoint={popupScreenPoint}
                 onPlace={() => {
                   clearThreadSelection();
                   setPlacingThread(!placingThread);
@@ -2002,24 +2119,6 @@ function Studio() {
                 onCancelDraft={cancelThreadPlacement}
               />
             )}
-          </>
-        )}
-        {destination === "page" && page && (
-          <nav
-            className={
-              panelClass + " left-3 w-[clamp(142px,16vw,210px)] px-2 py-3"
-            }
-            aria-labelledby="dk-frames-heading"
-            ref={frameList}
-          >
-            <h2
-              id="dk-frames-heading"
-              className={panelTitleClass + " px-[7px]"}
-              title="Shift-click or Ctrl/Command-click to select multiple frames"
-            >
-              Frames
-            </h2>
-            <ul className={navigationListClass}>{frameItems("page")}</ul>
           </nav>
         )}
         {!overview && page && active && (

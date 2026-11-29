@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rmdir } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
   agentThreadLimit,
@@ -14,7 +15,7 @@ import type {
   ThreadRecord,
   ThreadReply,
 } from "./thread-types.js";
-import { OutputExistsError, outputPath, writeOutput } from "./output.js";
+import { outputPath, writeOutput } from "./output.js";
 
 const id = z.uuid();
 const coordinate = z.number().min(-1e9).max(1e9);
@@ -62,11 +63,15 @@ const threadSchema = z.strictObject({
   id,
   revision: id,
   anchor,
-  text,
+  text: z.union([text, z.literal("")]),
+  replies: z.array(replySchema).optional(),
   status,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
+const conversationRevision = z.string().regex(/^[a-f0-9]{64}$/);
+const commentTarget = { id, revision: id, conversationRevision, commentId: id };
+
 export const threadRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({
@@ -76,7 +81,7 @@ export const threadRequestSchema = z.discriminatedUnion("action", [
         z.strictObject({
           id,
           revision: id,
-          conversationRevision: z.string().regex(/^[a-f0-9]{64}$/),
+          conversationRevision,
           source: z.string().max(240).optional(),
           nearby: z.string().max(160).optional(),
         }),
@@ -86,6 +91,9 @@ export const threadRequestSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({ action: z.literal("create"), anchor, text }),
   z.strictObject({ action: z.literal("reply"), id, text }),
+  z.strictObject({ action: z.literal("editComment"), ...commentTarget, text }),
+  z.strictObject({ action: z.literal("deleteComment"), ...commentTarget }),
+  z.strictObject({ action: z.literal("setStatus"), id, revision: id, status }),
   z.strictObject({ action: z.literal("reattach"), id, revision: id, anchor }),
   z.strictObject({
     action: z.literal("update"),
@@ -123,11 +131,12 @@ async function readRecord<T extends { id: string }>(
   path: string,
   expectedId: string,
   schema: z.ZodType<T>,
+  sizeLimit = Infinity,
 ) {
   const absolute = join(root, path);
   try {
     const info = await lstat(absolute);
-    if (!info.isFile() || info.size > 8192)
+    if (!info.isFile() || info.size > sizeLimit)
       throw new Error(`Invalid annotation file: ${path}`);
     const contents = await readFile(absolute, "utf8");
     let parsed: unknown;
@@ -153,7 +162,7 @@ async function readThread(root: string, threadId: string) {
       threadId,
       threadSchema,
     );
-    if (current) return { record: current, legacy: false };
+    if (current) return current;
   }
   if (await directoryExists(root, legacyCommentsDirectory)) {
     const previous = await readRecord(
@@ -162,7 +171,7 @@ async function readThread(root: string, threadId: string) {
       threadId,
       threadSchema,
     );
-    if (previous) return { record: previous, legacy: true };
+    if (previous) return previous;
   }
 }
 
@@ -190,18 +199,25 @@ function oldestFirst(
 
 async function withReplies(
   root: string,
-  record: ThreadRecord,
+  record: ThreadRecord & { replies?: ThreadReply[] },
 ): Promise<DesignThread> {
   const directory = `${threadsDirectory}/${record.id}/replies`;
-  const replies = (
-    await Promise.all(
-      jsonIds(await entries(root, directory)).map((replyId) =>
-        readRecord(root, `${directory}/${replyId}.json`, replyId, replySchema),
-      ),
-    )
-  )
-    .filter((reply) => reply !== undefined)
-    .sort(oldestFirst);
+  const storedReplies =
+    record.replies ??
+    (
+      await Promise.all(
+        jsonIds(await entries(root, directory)).map((replyId) =>
+          readRecord(
+            root,
+            `${directory}/${replyId}.json`,
+            replyId,
+            replySchema,
+            8192,
+          ),
+        ),
+      )
+    ).filter((reply) => reply !== undefined);
+  const replies = [...storedReplies].sort(oldestFirst);
   const conversationRevision = createHash("sha256")
     .update(JSON.stringify(replies))
     .digest("hex");
@@ -216,26 +232,79 @@ export async function listThreads(root: string) {
   const threads = await Promise.all(
     [...new Set([...current, ...legacy])].map(async (threadId) => {
       const thread = await readThread(root, threadId);
-      if (thread) return withReplies(root, thread.record);
+      if (thread) return withReplies(root, thread);
     }),
   );
   return threads.filter((thread) => thread !== undefined).sort(oldestFirst);
 }
 
-async function copyLegacyThread(root: string, record: ThreadRecord) {
+export class ThreadConflict extends Error {}
+
+async function updateThread<T>(
+  root: string,
+  threadId: string,
+  update: (
+    current: ThreadRecord & { replies: ThreadReply[] },
+    conversationRevision: string,
+  ) => {
+    record: ThreadRecord & { replies: ThreadReply[] };
+    result: T;
+  },
+) {
+  const path = await outputPath(root, threadPath(id.parse(threadId)), true);
+  const lock = path + ".lock";
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (attempt === 40)
+        throw new ThreadConflict(
+          "This thread is being saved. Reload threads and try again.",
+        );
+      await delay(25);
+    }
+  }
   try {
-    const path = await outputPath(root, threadPath(record.id));
-    await writeOutput(path, serialize(record), false);
-  } catch (error) {
-    if (
-      !(error instanceof OutputExistsError) &&
-      (error as NodeJS.ErrnoException).code !== "EEXIST"
-    )
-      throw error;
+    const stored = await readThread(root, threadId);
+    if (!stored) throw new ThreadConflict("This thread was removed.");
+    const { conversationRevision, ...current } = await withReplies(
+      root,
+      stored,
+    );
+    const { record, result } = update(current, conversationRevision);
+    await writeOutput(path, serialize(record), true);
+    return { result, thread: await withReplies(root, record) };
+  } finally {
+    await rmdir(lock);
   }
 }
 
-export class ThreadConflict extends Error {}
+async function appendReply(
+  root: string,
+  threadId: string,
+  body: string,
+  author: ThreadReply["author"],
+) {
+  const message = text.parse(body);
+  return updateThread(root, threadId, (current) => {
+    const reply: ThreadReply = {
+      version: 1,
+      id: randomUUID(),
+      author,
+      text: message,
+      createdAt: new Date().toISOString(),
+    };
+    return {
+      record: {
+        ...current,
+        replies: [...current.replies, reply].sort(oldestFirst),
+      },
+      result: reply,
+    };
+  });
+}
 
 export async function replyToThread(
   root: string,
@@ -243,33 +312,16 @@ export async function replyToThread(
   body: string,
   author: ThreadReply["author"],
 ) {
-  const key = id.parse(threadId);
-  const message = text.parse(body);
-  const thread = await readThread(root, key);
-  if (!thread) throw new ThreadConflict("Thread was not found.");
-  if (thread.legacy) await copyLegacyThread(root, thread.record);
-  const reply: ThreadReply = {
-    version: 1,
-    id: randomUUID(),
-    author,
-    text: message,
-    createdAt: new Date().toISOString(),
-  };
-  const path = await outputPath(
-    root,
-    `${threadsDirectory}/${key}/replies/${reply.id}.json`,
-  );
-  await writeOutput(path, serialize(reply), false);
-  return reply;
+  return (await appendReply(root, threadId, body, author)).result;
 }
 
 export async function saveThread(
   root: string,
   input: ThreadChange,
 ): Promise<DesignThread> {
-  const now = new Date().toISOString();
   if (input.action === "create") {
-    const thread: ThreadRecord = {
+    const now = new Date().toISOString();
+    const thread: ThreadRecord & { replies: ThreadReply[] } = {
       version: 1,
       id: randomUUID(),
       revision: randomUUID(),
@@ -278,52 +330,66 @@ export async function saveThread(
       status: "open",
       createdAt: now,
       updatedAt: now,
+      replies: [],
     };
     const path = await outputPath(root, threadPath(thread.id));
     await writeOutput(path, serialize(thread), false);
     return withReplies(root, thread);
   }
+  if (input.action === "reply")
+    return (await appendReply(root, input.id, input.text, "user")).thread;
 
-  if (input.action === "reply") {
-    await replyToThread(root, input.id, input.text, "user");
-    const saved = await readThread(root, input.id);
-    if (!saved) throw new ThreadConflict("This thread was removed.");
-    return withReplies(root, saved.record);
-  }
-
-  const path = await outputPath(root, threadPath(input.id), true);
-  const lock = path + ".lock";
-  try {
-    await mkdir(lock);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST")
-      throw new ThreadConflict(
-        "This thread is being saved. Reload threads and try again.",
-      );
-    throw error;
-  }
-  try {
-    const current = await readThread(root, input.id);
-    if (!current) throw new ThreadConflict("This thread was removed.");
-    if (current.record.revision !== input.revision)
-      throw new ThreadConflict(
-        "This thread changed. Reload threads before saving again.",
-      );
-    const thread: ThreadRecord = {
-      ...current.record,
-      ...(input.action === "reattach"
-        ? { anchor: input.anchor }
-        : { text: input.text, status: input.status }),
-      revision: randomUUID(),
-      updatedAt: now,
-    };
-    await writeOutput(path, serialize(thread), true);
-    return withReplies(root, thread);
-  } finally {
-    await rmdir(lock);
-  }
+  return (
+    await updateThread(root, input.id, (record, conversationRevision) => {
+      if (record.revision !== input.revision)
+        throw new ThreadConflict(
+          "This thread changed. Reload threads before saving again.",
+        );
+      const updated = {
+        ...record,
+        revision: randomUUID(),
+        updatedAt: new Date().toISOString(),
+      };
+      switch (input.action) {
+        case "reattach":
+          updated.anchor = input.anchor;
+          break;
+        case "update":
+          updated.text = input.text;
+          updated.status = input.status;
+          break;
+        case "setStatus":
+          updated.status = input.status;
+          break;
+        case "editComment":
+        case "deleteComment": {
+          const body = input.action === "editComment" ? input.text : "";
+          if (input.commentId === record.id && record.text) {
+            updated.text = body;
+            break;
+          }
+          if (
+            conversationRevision !== input.conversationRevision ||
+            !record.replies.some(({ id }) => id === input.commentId)
+          )
+            throw new ThreadConflict(
+              "This comment changed. Reload threads before saving again.",
+            );
+          updated.replies = record.replies.flatMap((reply) =>
+            reply.id !== input.commentId
+              ? [reply]
+              : body
+                ? [{ ...reply, text: body }]
+                : [],
+          );
+          break;
+        }
+      }
+      return { record: updated, result: undefined };
+    })
+  ).thread;
 }
 
-function serialize(record: ThreadRecord | ThreadReply) {
+function serialize(record: ThreadRecord & { replies: ThreadReply[] }) {
   return Buffer.from(JSON.stringify(record, null, 2) + "\n");
 }

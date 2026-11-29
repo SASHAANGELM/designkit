@@ -1051,22 +1051,23 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
         .locator('[data-designkit-frame="badge"]');
       const panel = page.getByRole("region", { name: "Threads" });
       const buttons = page.getByLabel("Canvas controls");
+      const draft = page.getByRole("region", { name: "New thread" });
+      const popup = page.getByRole("region", { name: "Thread conversation" });
       await artboard.waitFor();
       await page
         .getByRole("button", { name: "Field notes badge", exact: true })
         .waitFor();
       await buttons.getByRole("button", { name: "Zoom out" }).click();
-      await buttons.getByRole("button", { name: "Threads" }).click();
       await panel.getByRole("button", { name: "Place pin" }).click();
       const frameBox = (await artboard.boundingBox())!;
       const scale = frameBox.width / 1080;
       const badgeBox = (await badge.boundingBox())!;
       await page.mouse.click(badgeBox.x + 60 * scale, badgeBox.y + 28 * scale);
-      await panel
+      await draft
         .getByRole("textbox", { name: /Opening comment/i })
         .fill("Give the badge more space.");
-      await panel.getByRole("button", { name: "Start thread" }).click();
-      await panel.getByRole("button", { name: "Copy agent brief" }).click();
+      await draft.getByRole("button", { name: "Start thread" }).click();
+      await popup.getByRole("button", { name: "Copy agent brief" }).click();
       expect(
         await page.evaluate(() => sessionStorage.getItem("agentBrief")),
       ).toContain("Frame: field-notes/social/launch/badge");
@@ -1084,11 +1085,11 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
         canvasBox.x + canvasBox.width / 2,
         canvasBox.y + 15,
       );
-      await panel
+      await draft
         .getByRole("textbox", { name: /Opening comment/i })
         .fill("Add a story version here.");
-      await panel.getByRole("button", { name: "Start thread" }).click();
-      await panel
+      await draft.getByRole("button", { name: "Start thread" }).click();
+      await popup
         .getByRole("button", { name: "Resolve", exact: true })
         .waitFor();
 
@@ -1131,23 +1132,69 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
       await canvas.focus();
       await page.keyboard.press("ArrowLeft");
       expect((await pin.boundingBox())!.x).toBeCloseTo(pinBefore.x + 45);
-      await page.reload();
-      await buttons.getByRole("button", { name: "Threads" }).click();
+      for (let i = 0; i < 12; i++)
+        await page.keyboard.press("Shift+ArrowRight");
       await panel
         .getByRole("button", { name: /Give the badge more space/ })
         .click();
-      await panel.getByRole("button", { name: "Resolve", exact: true }).click();
-      await panel
-        .getByRole("button", { name: "Reopen", exact: true })
-        .waitFor();
+      const focusedPin = (await pin.boundingBox())!;
+      const popupBox = (await popup.boundingBox())!;
+      expect(focusedPin.x).toBeGreaterThan(canvasBox.x + 210);
+      expect(popupBox.width).toBeGreaterThan(350);
       expect(
+        popupBox.x + popupBox.width <= focusedPin.x ||
+          focusedPin.x + focusedPin.width <= popupBox.x ||
+          popupBox.y + popupBox.height <= focusedPin.y ||
+          focusedPin.y + focusedPin.height <= popupBox.y,
+      ).toBe(true);
+      await popup.getByRole("button", { name: "Close thread" }).click();
+      await page.mouse.move(
+        focusedPin.x + focusedPin.width / 2,
+        focusedPin.y + focusedPin.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(focusedPin.x - 45, focusedPin.y - 48, { steps: 5 });
+      await page.mouse.up();
+      const readThread = async () =>
         JSON.parse(
           await readFile(
             join(project, ".designkit/threads", frame.id, "thread.json"),
             "utf8",
           ),
-        ).status,
-      ).toBe("resolved");
+        );
+      await expect
+        .poll(async () => (await readThread()).anchor.selector)
+        .toBe("field-notes/social/launch");
+      await panel
+        .getByRole("button", { name: /Give the badge more space/ })
+        .click();
+      await popup.getByRole("button", { name: "Resolve", exact: true }).click();
+      await popup
+        .getByRole("button", { name: "Reopen", exact: true })
+        .waitFor();
+      expect((await readThread()).status).toBe("resolved");
+      const row = panel.getByRole("button", {
+        name: /Give the badge more space/,
+      });
+      expect(await row.isVisible()).toBe(false);
+      await panel.getByText("Closed (1)", { exact: true }).click();
+      await row.click();
+      await popup.getByRole("button", { name: "Reopen", exact: true }).click();
+      await expect.poll(async () => (await readThread()).status).toBe("open");
+      await page.setViewportSize({ width: 390, height: 850 });
+      await row.click();
+      const mobilePin = (await pin.boundingBox())!;
+      const mobilePopup = (await popup.boundingBox())!;
+      expect(mobilePopup.x).toBeGreaterThanOrEqual(0);
+      expect(mobilePopup.x + mobilePopup.width).toBeLessThanOrEqual(390);
+      expect(mobilePopup.y).toBeGreaterThan(mobilePin.y + mobilePin.height);
+      await popup
+        .getByRole("textbox", { name: "Reply" })
+        .fill("A follow-up from a narrow viewport.");
+      await popup.getByRole("button", { name: "Post reply" }).click();
+      await popup
+        .getByText("A follow-up from a narrow viewport.", { exact: true })
+        .waitFor();
     } finally {
       await browser.close();
     }
@@ -1270,11 +1317,8 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
       page.setDefaultTimeout(7000);
       await page.goto(origin + "/?view=page&frame=field-notes/social");
       await page.locator('[data-artboard="launch"]').waitFor();
-      await page
-        .getByLabel("Canvas controls")
-        .getByRole("button", { name: "Threads" })
-        .click();
       const panel = page.getByRole("region", { name: "Threads" });
+      const popup = page.getByRole("region", { name: "Thread conversation" });
       await panel.getByText("No threads on this page.").waitFor();
 
       const create = async (selector: string, text: string) => {
@@ -1298,7 +1342,8 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
       await panel
         .getByRole("button", { name: /Adjust the story frame/ })
         .click();
-      const editor = panel.getByRole("textbox", { name: /Opening comment/i });
+      await popup.getByRole("button", { name: "Edit opening comment" }).click();
+      const editor = popup.getByRole("textbox", { name: /Opening comment/i });
       await editor.fill("A draft still in progress.");
       const currentFile = join(
         project,
@@ -1314,15 +1359,15 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
           revision: randomUUID(),
         }),
       );
-      await panel.getByText("This thread changed on disk.").waitFor();
+      await popup.getByText("This thread changed on disk.").waitFor();
       expect(await editor.inputValue()).toBe("A draft still in progress.");
       expect(
-        await panel.getByRole("button", { name: "Save changes" }).isDisabled(),
+        await popup.getByRole("button", { name: "Save changes" }).isDisabled(),
       ).toBe(true);
-      await panel.getByRole("button", { name: "Load latest thread" }).click();
-      expect(await editor.inputValue()).toBe("Updated on disk.");
+      await popup.getByRole("button", { name: "Load latest thread" }).click();
+      await popup.getByText("Updated on disk.", { exact: true }).waitFor();
 
-      const conversation = panel.getByRole("region", { name: "Conversation" });
+      const conversation = popup.getByRole("region", { name: "Conversation" });
       const reply = conversation.getByRole("textbox", { name: "Reply" });
       await reply.fill("Please keep the existing color.");
       const replyBody = join(project, ".designkit/threads/agent-reply.txt");
@@ -1360,6 +1405,23 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
         .getByRole("listitem")
         .filter({ hasText: "Please keep the existing color." });
       await userReply.getByText("User", { exact: true }).waitFor();
+      await userReply.getByRole("button", { name: "Edit reply" }).click();
+      await userReply
+        .getByRole("textbox", { name: "Reply" })
+        .fill("Please keep the existing color and type.");
+      await conversation.getByRole("button", { name: "Save changes" }).click();
+      const editedReply = conversation
+        .getByRole("listitem")
+        .filter({ hasText: "Please keep the existing color and type." });
+      await editedReply
+        .getByText("Please keep the existing color and type.", { exact: true })
+        .waitFor();
+      await editedReply.getByRole("button", { name: "Delete reply" }).click();
+      await editedReply.getByRole("button", { name: "Delete comment" }).click();
+      await editedReply.waitFor({ state: "detached" });
+      await reply.fill("Please keep the existing color.");
+      await conversation.getByRole("button", { name: "Post reply" }).click();
+      await userReply.getByText("User", { exact: true }).waitFor();
       const { threads: savedThreads } = await (
         await request({ action: "list" })
       ).json();
@@ -1372,14 +1434,14 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
       ).toEqual(["agent", "user"]);
 
       await panel.getByRole("button", { name: /Move this old note/ }).click();
-      await panel.getByText("The original page is unavailable.").waitFor();
-      await panel
+      await popup.getByText("The original page is unavailable.").waitFor();
+      await popup
         .getByRole("button", { name: "Move pin", exact: true })
         .click();
       const artboard = page.locator('[data-artboard="launch"]');
       const box = (await artboard.boundingBox())!;
       await page.mouse.click(box.x + box.width / 3, box.y + box.height / 2);
-      await panel.getByRole("button", { name: "Save pin position" }).click();
+      await popup.getByRole("button", { name: "Save pin position" }).click();
       await expect
         .poll(async () =>
           JSON.parse(

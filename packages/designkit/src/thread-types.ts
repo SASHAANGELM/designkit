@@ -59,6 +59,18 @@ export type DesignThread = ThreadRecord & {
 export type ThreadChange =
   | { action: "create"; anchor: ThreadAnchor; text: string }
   | { action: "reply"; id: string; text: string }
+  | ({
+      id: string;
+      revision: string;
+      conversationRevision: string;
+      commentId: string;
+    } & ({ action: "editComment"; text: string } | { action: "deleteComment" }))
+  | {
+      action: "setStatus";
+      id: string;
+      revision: string;
+      status: ThreadRecord["status"];
+    }
   | { action: "reattach"; id: string; revision: string; anchor: ThreadAnchor }
   | {
       action: "update";

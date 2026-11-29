@@ -20,7 +20,7 @@ export function formatAgentBrief(
       source && `Source: ${source}`,
       nearby && `Nearby frames: ${nearby}`,
       warning,
-      `User (opening comment):\n${text}`,
+      text && `User (opening comment):\n${text}`,
       ...replies.map(
         (reply) =>
           `${reply.author === "user" ? "User" : "Agent"} (reply):\n${reply.text}`,
