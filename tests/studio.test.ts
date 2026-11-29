@@ -904,7 +904,7 @@ test("selects artboards by their labels, exports only the selection, and changes
       ).toBe(true);
       await choices
         .getByRole("button", { name: "Fit selected frames", exact: true })
-        .click();
+        .press("Enter");
       await choices.waitFor({ state: "hidden" });
       await expect
         .poll(() => zoom.evaluate((node) => node === document.activeElement))
@@ -1315,6 +1315,14 @@ test("resets the page and fits threads to their frames, including in focused vie
         exact: true,
       });
       await row.waitFor();
+      const bannerActions = panel
+        .getByRole("listitem")
+        .filter({ hasText: "Banner thread" })
+        .getByRole("button", { name: /^Thread \d+ actions$/ });
+      const bannerNumber = (
+        await bannerActions.getAttribute("aria-label")
+      )?.split(" ")[1];
+      expect(bannerNumber).toMatch(/^[1-3]$/);
       await frames.getByRole("button", { name: "Field notes badge" }).waitFor();
       const initial = await launch.boundingBox();
       expect(
@@ -1373,7 +1381,7 @@ test("resets the page and fits threads to their frames, including in focused vie
       expect(await panel.getByText("Launch thread").count()).toBe(0);
       expect(await panel.getByText("Page thread").count()).toBe(0);
       const pin = page.getByRole("button", {
-        name: "Thread pin 2",
+        name: `Thread pin ${bannerNumber}`,
         exact: true,
       });
       await pin.waitFor();
@@ -1389,7 +1397,7 @@ test("resets the page and fits threads to their frames, including in focused vie
         .getByRole("button", { name: "Show threads and pins" })
         .click();
       await pin.waitFor();
-      await panel.getByRole("button", { name: "Thread 2 actions" }).click();
+      await bannerActions.click();
       page.once("dialog", (dialog) => dialog.accept());
       await page
         .getByRole("button", { name: "Delete thread", exact: true })
