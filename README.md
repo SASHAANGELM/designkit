@@ -1,33 +1,43 @@
-<h1 align="center">
-  <a href="#start-a-new-design-project"><img src="docs/readme-header.svg" width="768" alt="Designkit. Design with code. Export anywhere. Start a new design project."></a>
-</h1>
+# Designkit
 
-Make social posts, banners, and other graphics with React and CSS, and keep the source in Git. Studio updates as you save your code, and the CLI exports PNG, JPEG, or WebP files. After installing dependencies and Chromium, you can work offline with local fonts and images.
+**Design with code. Export anywhere.**
+
+A local-first, open-source design framework for developers and AI agents. Create visual assets with React, preview them in Studio, and export them from your terminal.
+
+React · TypeScript · Local-first · MIT License · AI-ready
 
 ## Start a new design project
 
-You'll need Node.js 22.17 or newer and npm. Run the initializer from the folder where you want to create your project. To try changes from this checkout, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
-
-### 1. Create and set up your project
-
 ```sh
-npm create @sashaangelm/designkit@latest my-designs
+npm create @sashaangelm/designkit name-of-your-project
 ```
 
-With initializer 0.1.1 or later, this creates the project, installs its dependencies, and downloads the pinned Chromium used for exports. Run the remaining project commands from `my-designs`. To create only the starter files, append `-- --skip-setup`.
+This creates a `name-of-your-project` folder, adds the starter files, installs the npm dependencies, and sets up Chromium for image exports.
 
-### 2. Export your first image
+When setup finishes, enter the project folder and start Studio to preview the starter design.
 
 ```sh
-cd my-designs
+cd name-of-your-project
+npm run studio
+```
+
+If your browser stays closed, open the URL printed in the terminal. Press Ctrl+C to stop Studio before running the export command in the same terminal.
+
+The initializer requires Node.js 22.17 or newer and npm. To create only the starter files, append `-- --skip-setup` to the `npm create` command. To try changes from this checkout, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
+
+Make social posts, banners, and other graphics with React and CSS, and keep the source in Git. Studio updates as you save your code, and the CLI exports PNG, JPEG, or WebP files. After installing dependencies and Chromium, you can work offline with local fonts and images.
+
+### Export your first image
+
+```sh
 npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
 Open `output/field-notes/social/launch@2x.png` to see the result. The starter frame is 1080 × 1080 pixels, so exporting at 2× produces a 2160 × 2160 image. Add `--overwrite` when you're ready to replace that file.
 
-### 3. Make it your own
+### Make it your own
 
-Run `npm run studio` to open the local preview. If your browser stays closed, open the URL printed in the terminal. In your editor, open `designs/social.design.tsx`, change the “Make room for ideas.” headline, and save. The preview updates automatically. Edit `styles/social.css` to change the colors or layout. Press Ctrl+C to stop Studio.
+With Studio running, open `designs/social.design.tsx` in your editor, change the “Make room for ideas.” headline, and save. The preview updates automatically. Edit `styles/social.css` to change the colors or layout.
 
 | File or folder        | What goes there                                  |
 | --------------------- | ------------------------------------------------ |
