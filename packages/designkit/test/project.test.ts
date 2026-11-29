@@ -78,6 +78,10 @@ test.each([
   { studio: { port: 65536 } },
   { export: { format: "jpeg", transparent: true } },
   { concurrency: 0 },
+  { cacheIgnore: ["../README.md"] },
+  { cacheIgnore: ["docs/*.md"] },
+  { cacheIgnore: ["./package-lock.json"] },
+  { entry: "src/app.tsx", cacheIgnore: ["src/app.tsx"] },
 ])("rejects invalid config %j with the source filename", async (settings) => {
   await config(`export default ${JSON.stringify(settings)};`);
   await expect(loadProject(project)).rejects.toThrow("designkit.config.ts");

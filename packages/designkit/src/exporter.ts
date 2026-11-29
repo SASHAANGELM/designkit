@@ -56,13 +56,17 @@ export interface ExportReport {
 const diagnostic = (
   code: string,
   error: unknown,
-  target?: Artboard,
-): Diagnostic => ({
-  code,
-  message: error instanceof Error ? error.message : String(error),
-  selector: target?.selector,
-  source: target?.page.source,
-});
+  target?: Target,
+): Diagnostic => {
+  const declaration = target?.nested?.declaration ?? target?.root.declaration;
+  return {
+    code,
+    message: error instanceof Error ? error.message : String(error),
+    selector: target?.selector,
+    source: declaration?.file ?? target?.page.source,
+    declaration,
+  };
+};
 
 async function withRuntime<T>(
   project: string,
@@ -220,6 +224,7 @@ export function inspectProject(
           report.errors.push(
             diagnostic("NESTED_BOUNDS", nested.exportError, {
               ...frame,
+              nested,
               selector: frame.selector + "/" + nested.id,
             }),
           );
@@ -300,12 +305,12 @@ function selectTargets(
       const id = selector.split("/")[3];
       const nested = frame.root.nested?.find((entry) => entry.id === id);
       if (nested) return [target(nested)];
-      errors.push({
-        code: "UNKNOWN_FRAME",
-        selector,
-        source: frame.page.source,
-        message: `Unknown frame: ${selector}`,
-      });
+      errors.push(
+        diagnostic("UNKNOWN_FRAME", `Unknown frame: ${selector}`, {
+          ...frame,
+          selector,
+        }),
+      );
       return [];
     });
 }
@@ -331,9 +336,11 @@ function planJobs(
         continue;
       }
       const path = exportFilename(config, selector, preset).toLowerCase();
+      const declaration = nested?.declaration ?? root.declaration;
       const job = {
         selector,
-        source: page.source,
+        source: declaration?.file ?? page.source,
+        declaration,
         width: root.width,
         height: root.height,
         preset,
@@ -350,6 +357,7 @@ function planJobs(
       message: `Multiple exports resolve to ${exportFilename(config, job.selector, job.preset)}`,
       selector: job.selector,
       source: job.source,
+      declaration: job.declaration,
     });
     return [];
   });
@@ -445,7 +453,7 @@ export async function exportProject(
       legacy: boolean;
     }[] = [];
     for (const job of jobs) {
-      const { selector, preset, source } = job;
+      const { selector, preset, source, declaration } = job;
       const name = exportFilename(settings, selector, preset);
       try {
         checkArea(job, preset.scale);
@@ -483,6 +491,7 @@ export async function exportProject(
           ...diagnostic("OUTPUT_PREFLIGHT", error),
           selector,
           source,
+          declaration,
           ...(error instanceof OutputExistsError ? { existingPath: name } : {}),
         });
       }
@@ -521,6 +530,7 @@ export async function exportProject(
                 ...diagnostic("CAPTURE_FAILED", error),
                 selector: job.selector,
                 source: job.source,
+                declaration: job.declaration,
               },
             };
           }

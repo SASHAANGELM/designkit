@@ -31,6 +31,7 @@ const projectSchema = z.strictObject({
     .strictObject({ port: z.number().int().min(1).max(65535).optional() })
     .default({}),
   export: exportPresetSchema.default({ format: "png", scale: 1 }),
+  cacheIgnore: z.array(filePath).optional(),
   concurrency: z.number().int().min(1).max(8).default(2),
 });
 
@@ -96,6 +97,27 @@ export async function loadProject(project: string): Promise<LoadedProject> {
     }
     const globalCss =
       config.globalCss && (await projectFile(root, config.globalCss));
+    const requiredInputs = [
+      filename,
+      entry,
+      "package.json",
+      "package-lock.json",
+      "npm-shrinkwrap.json",
+      "pnpm-lock.yaml",
+      "yarn.lock",
+      "bun.lock",
+      "bun.lockb",
+      "tsconfig.json",
+      "jsconfig.json",
+    ].map((path) => resolve(root, path));
+    if (globalCss) requiredInputs.push(globalCss);
+    for (const path of config.cacheIgnore ?? []) {
+      if (requiredInputs.includes(resolve(root, path))) {
+        throw new Error(
+          `cacheIgnore cannot exclude a required render input: ${path}`,
+        );
+      }
+    }
     return { ...config, root, entry, globalCss };
   } catch (error) {
     const details = error instanceof Error ? error.message : String(error);

@@ -35,11 +35,27 @@ npm run export -- --frame workspace/main/blank --scale 2
 
 The blank starter writes `output/workspace/main/blank@2x.png` at 2160 × 2160 pixels. Starters generated with version 0.2.0 use `outputs/`. If you included samples, try the selector `field-notes/social/launch`.
 
-Run the same export again after editing. Designkit reuses a matching image, or renders a new one if the tracked image is missing or has changed. Use `--force` to render every selected image. Studio uses the same default behavior and reports whether it rendered or reused the image before opening the containing folder. Use `npx designkit export-status --frame workspace/main/blank --json` to check freshness from the terminal without Chromium.
+Run the same export again after editing. Designkit reuses a matching image, or renders a new one if the tracked image is missing or has changed. Use `--force` to render every selected image and allow replacing existing files at the selected output paths. Studio uses the same default behavior and reports whether it rendered or reused the image before opening the containing folder. Use `npx designkit export-status --frame workspace/main/blank --json` to check freshness from the terminal without Chromium.
 
 ### Make it your own
 
-With Studio running, edit `src/designkit.root.tsx` and save to update the preview. With samples enabled, edit the “Make room for ideas.” headline in `src/designs/social.design.tsx` or change the layout in `src/styles/social.css`.
+With Studio running, edit `src/designkit.root.tsx` and save to update the preview. Select a frame and use **Open in editor** in the inspector to jump to its declaration in VS Code.
+
+### Explore the sample projects
+
+The [packed checkout walkthrough](docs/RELEASE.md#try-the-packed-release) creates a project with three demos using `-- --include-samples`. Each has two pages to explore in Studio.
+
+| Project     | Pages                    | Reusable artwork                                                                                                        |
+| ----------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Field Notes | Social Media, Editorial  | One issue renders as a square post, portrait story, and wide banners. The same badge frame is also a standalone export. |
+| Signal Room | Announcements, Event Kit | Shared event details and a session stamp appear on banners, posters, tickets, and signs.                                |
+| Switchback  | Trail Guides, Wayfinding | Trail data and marker frames drive cards, posters, and trailhead signs.                                                 |
+
+Edit the issue headline once in `src/designs/social.design.tsx` and export all three campaign formats in one run.
+
+```sh
+npm run export -- --frame field-notes/social/launch --frame field-notes/social/story --frame field-notes/editorial/newsletter
+```
 
 | File or folder           | What goes there                                  |
 | ------------------------ | ------------------------------------------------ |
@@ -132,7 +148,7 @@ npx designkit check
 ## Troubleshooting and reference
 
 - **Chromium reports missing libraries on Linux.** From the Designkit repository root, run `pnpm --filter @sashaangelm/designkit exec playwright install-deps chromium`. [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)
-- **A frame ID is hard to find.** Run `npm run list -- --json` in a generated project to see the selectors and their source files.
+- **A frame ID is hard to find.** Run `npm run list -- --json` in a generated project to see selectors and frame declarations with file, line, and column where available.
 - **Working on Designkit itself?** From the repository root, run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`. Run `node scripts/benchmark.mjs` after building to measure 1, 10, and 100 frame exports on your machine. [Technical design](docs/TECHNICAL_DESIGN.md) · [Requirements](docs/PRD.md) · [Milestone tasks](docs/tasks/README.md) · [Implementation decisions](docs/DECISIONS.md)
 
 Designkit executes project code, so run it in repositories you trust. Preview and export use the same rendering code. Browser and font rendering can vary by operating system.

@@ -117,9 +117,12 @@ test("includes sample designs when requested", async () => {
     "designs",
     "styles",
   ]);
-  expect(
-    await readFile(join(project, "src/designkit.root.tsx"), "utf8"),
-  ).toContain("Field Notes");
+  expect(await readdir(join(project, "src/designs"))).toEqual([
+    "assets.d.ts",
+    "signal-room.design.tsx",
+    "social.design.tsx",
+    "switchback.design.tsx",
+  ]);
 });
 
 test("failed install stops setup and preserves the project for a retry", async () => {
@@ -158,9 +161,9 @@ test("creates a self-contained starter project in a new directory", async () => 
       "src/assets/designkit-starter-MIT.txt",
     ]),
   );
-  expect(await readFile(join(project, "designkit.config.ts"), "utf8")).toContain(
-    'output: "output"',
-  );
+  expect(
+    await readFile(join(project, "designkit.config.ts"), "utf8"),
+  ).toContain('output: "output"');
   expect(
     (await readFile(join(project, ".gitignore"), "utf8")).split(/\r?\n/),
   ).toContain("output/");

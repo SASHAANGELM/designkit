@@ -1,0 +1,87 @@
+.signal-frame {
+  container-type: size;
+}
+
+.signal-artwork {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  isolation: isolate;
+  height: 100%;
+  padding: 5cqw;
+  background: #211330;
+  color: #fff4dd;
+  font:
+    700 2.2cqw/1.2 "Space Grotesk",
+    sans-serif;
+}
+
+.signal-artwork header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+
+.signal-stamp {
+  display: grid;
+  gap: 0.45em;
+  min-width: 16cqw;
+  padding: 1.35cqw 1.65cqw;
+  border: 1px solid currentColor;
+  background: #211330;
+  color: #ffb35c;
+  font-size: 1.35cqw;
+}
+
+.signal-stamp strong {
+  color: #fff4dd;
+  font-size: 1.4em;
+}
+
+.signal-spectrum {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #211330 1%, transparent 100%),
+    radial-gradient(ellipse at 78% 10%, #ff6d81, transparent 54%),
+    repeating-linear-gradient(
+      115deg,
+      transparent 0 16px,
+      #9e4dc8 17px 20px,
+      transparent 21px 32px
+    );
+  opacity: 0.8;
+}
+
+.signal-copy {
+  max-width: 65cqw;
+}
+
+.signal-frame--tall .signal-copy {
+  max-width: 84cqw;
+}
+
+.signal-copy h1 {
+  margin: 0;
+  font-size: 10cqw;
+  line-height: 0.9;
+  letter-spacing: -0.08em;
+}
+
+.signal-frame--tall h1 {
+  font-size: 16cqw;
+}
+
+.signal-copy p {
+  margin: 0 0 1.4cqw;
+}
+
+.signal-copy p:last-child {
+  margin: 2cqw 0 0;
+  color: #ffb35c;
+}

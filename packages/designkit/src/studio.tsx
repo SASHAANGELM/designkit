@@ -716,19 +716,23 @@ function Inspector({
             {declaration && sourceLocation && editorPath && (
               <div>
                 <dt>Source</dt>
-                <dd className="dk-selector">
+                <dd className="dk-source">
+                  <div className="dk-selector">
+                    <code>{sourceLocation}</code>
+                    <CopyButton
+                      text={sourceLocation}
+                      label="Copy source location"
+                      hint="Copy the project-relative source location"
+                      className="dk-selector-copy"
+                    />
+                  </div>
                   <a
+                    className="dk-open-editor"
                     href={`vscode://file/${editorPath.replace(/^\//, "")}:${declaration.line}:${declaration.column}`}
                     title="Open in VS Code"
                   >
-                    <code>{sourceLocation}</code>
+                    Open in editor
                   </a>
-                  <CopyButton
-                    text={sourceLocation}
-                    label="Copy source location"
-                    hint="Copy the project-relative source location"
-                    className="dk-selector-copy"
-                  />
                 </dd>
               </div>
             )}

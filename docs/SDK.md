@@ -85,7 +85,7 @@ export default {
 | Key           | Default and behavior                                                                                                                                                    |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `entry`       | Path to the app component inside the workspace. New starters use `src/designkit.root.tsx`. Without an explicit setting, a root-level entry takes precedence if present. |
-| `output`      | Export destination within the project. Defaults to `output` in new starters and when omitted. Symlinked output directories are rejected.                                 |
+| `output`      | Export destination within the project. Defaults to `output` in new starters and when omitted. Symlinked output directories are rejected.                                |
 | `globalCss`   | Omitted. If set, the file must exist inside the project and loads in each artboard document.                                                                            |
 | `studio.port` | Available local port. A specified port must be an integer from 1 to 65535.                                                                                              |
 | `export`      | `{ format: "png", scale: 1 }`. The project's default preset.                                                                                                            |
@@ -125,7 +125,7 @@ npx designkit export --frame field-notes/social/launch --frame studio/announceme
 
 In Studio, click a frame label, artwork, or Frames entry to select it and fit it on the canvas. Double-click the artwork or its Frames entry to open Frame view. Hold Shift, Ctrl, or Command while clicking to add or remove it. **Export selected** and **Copy CLI command** in the inspector use that selection. The Page opens with its frames centered at 100% if they fit in the available canvas. Larger layouts fit from the top-left. Use **Copy frame selector** in the inspector to copy the full selector for the selected frame. Click the zoom percentage to choose a preset such as **100%** or fit the selection.
 
-One-shot JSON report commands write one object with `version: 2` to stdout. List/check reports contain `projects`, with `pages` and `frames` nested below them. Export reports contain `files` with selector, path, dimensions, format, and scale. Diagnostics go in `errors`, with a code and message plus a selector or source path when available. The exit status is 0 for success, 1 for validation, render, or runtime failures, and 2 for invalid CLI usage. In a partial export, successful images remain on disk and the exit status is 1.
+One-shot JSON report commands write one object with `version: 2` to stdout. List/check reports contain `projects`, with `pages` and `frames` nested below them. JSX frames include a `declaration` with a project-relative `file`, `line`, and `column` when available. The page-level `source` still identifies the workspace entry. Export reports contain `files` with selector, path, dimensions, format, and scale. Diagnostics go in `errors`, with a code and message plus a selector and declaration or source path when available. The exit status is 0 for success, 1 for validation, render, or runtime failures, and 2 for invalid CLI usage. In a partial export, successful images remain on disk and the exit status is 1.
 
 ## Export presets and output
 
@@ -148,7 +148,7 @@ npx designkit export-status --frame field-notes/social/launch --json
 
 The command reads the workspace manifest at `.designkit-cache/exports.json` without launching Chromium. Earlier sidecars are migrated when their images are exported. Studio shows the same information for a selected frame. `stale` means the current render inputs differ from the recorded ones. `unknown` covers untracked files, modified images, and inputs that could not be verified. `unchanged` means the recorded fingerprint and image checksum match.
 
-The fingerprint includes source, CSS, local assets, lockfiles, and the code and package manifest of the running Designkit CLI. It excludes the configured output directory, the cache directory, Git internals, and installed project dependencies. Changes unrelated to a particular frame can mark its image stale. Time, environment variables, and external inputs are outside this check. Use `--force` when those inputs have changed. Repeating an unchanged export request with a complete cache skips Chromium startup. A new selection may still use Chromium for discovery.
+The fingerprint includes source, CSS, local assets, lockfiles, and the code and package manifest of the running Designkit CLI. It excludes the configured output directory, the cache directory, Git internals, and installed project dependencies. Changes unrelated to a particular frame can mark its image stale. Add exact project-relative files that your designs never read to `cacheIgnore` in `designkit.config.ts`. New starters set `cacheIgnore: ["README.md", "AGENTS.md"]`. By default, existing projects include all other workspace files. Keep every imported asset, stylesheet, and data file in the fingerprint. Time, environment variables, and external inputs are outside this check. Use `--force` when those inputs have changed. Repeating an unchanged export request with a complete cache skips Chromium startup. A new selection may still use Chromium for discovery.
 
 ### Export as you edit
 
@@ -166,7 +166,7 @@ Nested exports crop the artboard screenshot in place. CSS, backgrounds, overlays
 
 ## Studio
 
-Select a project and page, then an artboard or nested frame. Drag the canvas to pan. Use the zoom buttons, trackpad pinch, or the keyboard. With the canvas focused, arrow keys pan, plus and minus zoom, and zero fits the selection. The inspector shows the selected frame's dimensions, selector, and presets. For JSX frame declarations with source metadata, it also shows the project-relative file, line, and column. Click the location to open VS Code, or copy it for use in another editor. Export the selected frame with its presets or use the format and scale controls. Saving imported components or changing the entry refreshes the preview and the list. Source edits happen in your editor.
+Select a project and page, then an artboard or nested frame. Drag the canvas to pan. Use the zoom buttons, trackpad pinch, or the keyboard. With the canvas focused, arrow keys pan, plus and minus zoom, and zero fits the selection. The inspector shows the selected frame's dimensions, selector, and presets. For JSX frame declarations with source metadata, it also shows the project-relative file, line, and column. Choose **Open in editor** to jump to that location in an installed VS Code. Use **Copy source location** for other editors. Export the selected frame with its presets or use the format and scale controls. Saving imported components or changing the entry refreshes the preview and the list. Source edits happen in your editor.
 
 ## Migrate from file discovery
 

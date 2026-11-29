@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { scaffoldProject } from "../packages/designkit/src/scaffold.js";
 
 const cli = fileURLToPath(
   new URL("../packages/designkit/dist/cli.js", import.meta.url),
@@ -121,7 +122,23 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
                 id: "launch",
                 width: 1080,
                 height: 1080,
-                nested: [{ id: "badge", width: 264, height: 56 }],
+                declaration: {
+                  file: "src/designs/social.design.tsx",
+                  line: 41,
+                  column: 7,
+                },
+                nested: [
+                  {
+                    id: "badge",
+                    width: 264,
+                    height: 56,
+                    declaration: {
+                      file: "src/designs/social.design.tsx",
+                      line: 12,
+                      column: 9,
+                    },
+                  },
+                ],
               },
             ],
           },
@@ -304,6 +321,110 @@ test("reuses a full batch without Chromium, then captures only missing, changed 
   ]);
   expect(await readdir(join(project, "output/field-notes/social"))).toEqual([
     "launch.png",
+  ]);
+}, 30_000);
+
+test("keeps exports fresh across excluded notes and invalidates artwork edits", async () => {
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
+  await writeFile(
+    join(project, "designkit.config.ts"),
+    'export default { cacheIgnore: ["README.md"] };',
+  );
+  const selector = ["--frame", "field-notes/social/launch"];
+  const path = "output/field-notes/social/launch.png";
+  const first = await invoke("export", ...selector);
+  expect(first.report.files).toMatchObject([{ path, status: "rendered" }]);
+  await writeFile(join(project, "README.md"), "# Design notes");
+  expect((await invoke("export-status", ...selector)).report.exports).toEqual([
+    { path, status: "unchanged" },
+  ]);
+  const withoutBrowser = await invokeWithEnvironment(
+    {
+      ...process.env,
+      PLAYWRIGHT_BROWSERS_PATH: join(project, ".missing-browser-cache"),
+    },
+    "export",
+    ...selector,
+  );
+  expect(withoutBrowser.report.files).toMatchObject([
+    { path, status: "cached" },
+  ]);
+
+  const style = join(project, "src/styles/social.css");
+  await appendFile(style, "\n.launch-card { background: navy; }");
+  expect((await invoke("export-status", ...selector)).report.exports).toEqual([
+    { path, status: "stale" },
+  ]);
+  const changed = await invoke("export", ...selector);
+  expect(changed.report.files).toMatchObject([{ path, status: "rendered" }]);
+
+  await appendFile(
+    join(project, "src/assets/orbit.svg"),
+    "\n<!-- Revised asset -->",
+  );
+  expect((await invoke("export-status", ...selector)).report.exports).toEqual([
+    { path, status: "stale" },
+  ]);
+}, 30_000);
+
+test("discovers all sample projects and exports shared campaign variants and a nested stamp", async () => {
+  await scaffoldProject(project, { mode: "create", includeSamples: true });
+  const { code, report } = await invoke("check");
+  expect(code, JSON.stringify(report.errors)).toBe(0);
+  expect(
+    report.projects.map(
+      (entry: { id: string; pages: { id: string; frames: unknown[] }[] }) => [
+        entry.id,
+        entry.pages.map(({ id, frames }) => [id, frames.length]),
+      ],
+    ),
+  ).toEqual([
+    [
+      "field-notes",
+      [
+        ["social", 2],
+        ["editorial", 3],
+      ],
+    ],
+    [
+      "studio",
+      [
+        ["announcements", 2],
+        ["event-kit", 2],
+      ],
+    ],
+    [
+      "switchback",
+      [
+        ["guides", 3],
+        ["wayfinding", 2],
+      ],
+    ],
+  ]);
+  const square = report.projects[0].pages[0].frames[0];
+  const story = report.projects[0].pages[0].frames[1];
+  const badge = report.projects[0].pages[1].frames[2];
+  expect(badge.id).toBe("badge");
+  expect(square.nested[0].declaration).toEqual(badge.declaration);
+  expect(story.nested[0].declaration).toEqual(badge.declaration);
+
+  const result = await invoke(
+    "export",
+    "--frame",
+    "field-notes/social/launch",
+    "--frame",
+    "field-notes/social/story",
+    "--frame",
+    "field-notes/editorial/newsletter",
+    "--frame",
+    "studio/event-kit/ticket/stamp",
+  );
+  expect(result.code, JSON.stringify(result.report.errors)).toBe(0);
+  expect(result.report.files).toMatchObject([
+    { selector: "field-notes/social/launch", width: 1080, height: 1080 },
+    { selector: "field-notes/social/story", width: 1080, height: 1920 },
+    { selector: "field-notes/editorial/newsletter", width: 1200, height: 630 },
+    { selector: "studio/event-kit/ticket/stamp", status: "rendered" },
   ]);
 }, 30_000);
 
@@ -625,7 +746,17 @@ test("scopes repeated page and frame IDs by project in a custom entry", async ()
       },
       { id: "second", pages: [{ id: "social", frames: [{ id: "launch" }] }] },
     ],
-    errors: [{ code: "RENDER_FAILED", selector: "second/social/launch" }],
+    errors: [
+      {
+        code: "RENDER_FAILED",
+        selector: "second/social/launch",
+        declaration: {
+          file: "My App.tsx",
+          line: expect.any(Number),
+          column: expect.any(Number),
+        },
+      },
+    ],
   });
 }, 30_000);
 

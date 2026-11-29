@@ -4,7 +4,7 @@ import { launchBrowser, setupBrowser } from "./browser.js";
 import { readExportStatus } from "./export-metadata.js";
 import { exportProject, inspectProject } from "./exporter.js";
 import { loadProject } from "./project.js";
-import type { Diagnostic } from "./render-types.js";
+import type { Diagnostic, FrameSource } from "./render-types.js";
 import { scaffoldProject } from "./scaffold.js";
 import { resolvePreset, validateSelection } from "./selection.js";
 import type { ExportOptions } from "./selection.js";
@@ -18,6 +18,10 @@ const json =
 const writeReport = process.stdout.write.bind(process.stdout);
 if (json) process.stdout.write = process.stderr.write.bind(process.stderr);
 
+function declarationLocation(declaration: FrameSource) {
+  return `${declaration.file}:${declaration.line}:${declaration.column}`;
+}
+
 function report(
   command: string,
   result: { errors: Diagnostic[] },
@@ -29,7 +33,10 @@ function report(
     );
   } else {
     for (const error of result.errors) {
-      const location = [error.source, error.selector].filter(Boolean).join(" ");
+      const source = error.declaration
+        ? declarationLocation(error.declaration)
+        : error.source;
+      const location = [source, error.selector].filter(Boolean).join(" ");
       console.error(
         `[${error.code}]${location ? " " + location + ":" : ""} ${error.message}`,
       );
@@ -137,11 +144,17 @@ for (const command of ["list", "check"]) {
             console.log(`  ${page.name} (${page.source})`);
             for (const root of page.frames) {
               const selector = `${project.id}/${page.id}/${root.id}`;
-              console.log(`    ${selector}  ${root.width}×${root.height}`);
-              for (const nested of root.nested ?? [])
+              const frames = [root, ...(root.nested ?? [])];
+              for (const [index, frame] of frames.entries()) {
+                const name = index === 0 ? selector : `${selector}/${frame.id}`;
+                const indent = index === 0 ? "    " : "      ";
+                const location = frame.declaration
+                  ? `  ${declarationLocation(frame.declaration)}`
+                  : "";
                 console.log(
-                  `      ${selector}/${nested.id}  ${nested.width}×${nested.height}`,
+                  `${indent}${name}  ${frame.width}×${frame.height}${location}`,
                 );
+              }
             }
           }
         }
@@ -200,7 +213,7 @@ program
   .option("--quality <quality>", "JPEG or WebP quality", numeric)
   .option("--transparent", "Preserve alpha for PNG/WebP")
   .option("--no-transparent", "Composite against white")
-  .option("--force", "Render again even when an existing export can be reused")
+  .option("--force", "Render again and allow replacing existing output files")
   .addOption(new Option("--overwrite").hideHelp())
   .option("--watch", "Export again when workspace files change")
   .option("--json", "Output JSON (one report per run in watch mode)")

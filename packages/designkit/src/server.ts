@@ -14,8 +14,8 @@ const renderEntry = normalizePath(
 );
 
 const cssId = "virtual:designkit-css";
-const studioJsx = normalizePath(
-  fileURLToPath(new URL("./studio-jsx.js", import.meta.url)),
+const frameJsx = normalizePath(
+  fileURLToPath(new URL("./frame-jsx.js", import.meta.url)),
 );
 
 export async function startServer(
@@ -31,14 +31,13 @@ export async function startServer(
     resolveId(id, importer) {
       if (id === registryId || id === cssId) return "\0" + id;
       if (
-        studio &&
         id === "react/jsx-dev-runtime" &&
         importer &&
         /\.[jt]sx$/.test(importer) &&
         isInside(root, importer) &&
         !normalizePath(importer).includes("/node_modules/")
       ) {
-        return studioJsx;
+        return frameJsx;
       }
     },
     async load(id) {

@@ -41,4 +41,4 @@ Implement vertical slices; keep main runnable after each milestone. Do not start
 
 ## Deferred
 
-PDF, true SVG export, watch export, source line mapping, custom readiness hooks if not needed in MVP, advanced cache, Docker reproducibility, MCP, editing UI. Do not silently expand scope.
+PDF, true SVG export, custom readiness hooks if not needed in MVP, advanced cache, Docker reproducibility, MCP, editing UI. Do not silently expand scope.

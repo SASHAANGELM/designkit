@@ -27,14 +27,19 @@ const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const selectorSchema = z
   .string()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]*){2,3}$/);
-const dimensions = {
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-};
+const positiveInteger = z.number().int().positive();
+const dimensions = { width: positiveInteger, height: positiveInteger };
 
 export const exportJobSchema = z.object({
   selector: selectorSchema,
   source: z.string(),
+  declaration: z
+    .object({
+      file: z.string(),
+      line: positiveInteger,
+      column: positiveInteger,
+    })
+    .optional(),
   ...dimensions,
   preset: exportPresetSchema,
 });
@@ -118,6 +123,9 @@ async function hashRenderer() {
 export async function projectFingerprint(config: LoadedProject) {
   const { root } = config;
   const output = resolve(root, config.output);
+  const ignoredFiles = new Set(
+    config.cacheIgnore?.map((path) => resolve(root, path)),
+  );
   const hash = createHash("sha256");
   async function scan(directory: string): Promise<void> {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -132,6 +140,7 @@ export async function projectFingerprint(config: LoadedProject) {
         continue;
       if (item.isDirectory()) await scan(path);
       else if (item.isFile()) {
+        if (ignoredFiles.has(path)) continue;
         hash.update(
           JSON.stringify([
             portablePath(relative(root, path)),
@@ -149,6 +158,7 @@ export async function projectFingerprint(config: LoadedProject) {
       JSON.stringify([
         config.entry,
         config.export,
+        config.cacheIgnore,
         process.platform,
         process.arch,
         process.versions.node,

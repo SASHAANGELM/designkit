@@ -45,6 +45,7 @@ export interface Diagnostic {
   code: string;
   message: string;
   source?: string;
+  declaration?: FrameSource;
   selector?: string;
 }
 

@@ -1,0 +1,79 @@
+.trail-frame {
+  container-type: size;
+}
+
+.trail-artwork {
+  box-sizing: border-box;
+  --trail-accent: #ffd98b;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  isolation: isolate;
+  height: 100%;
+  padding: 5cqw;
+  background: #152d28;
+  color: #f5f0d9;
+  font:
+    700 2.15cqw/1.2 "Space Grotesk",
+    sans-serif;
+}
+
+.trail-artwork--mint {
+  --trail-accent: #9ddcc4;
+  background: #1a2d3e;
+}
+
+.trail-artwork header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  color: var(--trail-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+.trail-marker {
+  display: grid;
+  place-items: center;
+  width: 9cqw;
+  height: 9cqw;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: #142a28;
+  font-size: 3.2cqw;
+  letter-spacing: 0;
+}
+
+.trail-contours {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  opacity: 0.45;
+  background:
+    linear-gradient(72deg, #142a28 5%, transparent 76%),
+    repeating-radial-gradient(
+      ellipse at 88% 34%,
+      transparent 0 18px,
+      var(--trail-accent) 19px 20px,
+      transparent 21px 42px
+    );
+}
+
+.trail-copy h1 {
+  max-width: 78cqw;
+  margin: 0 0 1.4cqw;
+  font-size: 9.1cqw;
+  line-height: 0.9;
+  letter-spacing: -0.07em;
+}
+
+.trail-frame--tall h1 {
+  font-size: 17cqw;
+}
+
+.trail-copy p {
+  margin: 0;
+  color: var(--trail-accent);
+  font-size: 2.6cqw;
+}

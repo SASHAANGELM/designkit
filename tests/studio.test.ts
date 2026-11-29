@@ -194,7 +194,9 @@ test("lays out the Studio workspace and exports from the header", async () => {
       const banner = page.getByText("Banner · 1080 × 450", { exact: true });
       await banner.waitFor();
       const launchSource = "src/designs/social.design.tsx:41:7";
-      const sourceLink = inspector.getByRole("link", { name: launchSource });
+      const sourceLink = inspector.getByRole("link", {
+        name: "Open in editor",
+      });
       await sourceLink.waitFor();
       expect(await sourceLink.getAttribute("href")).toMatch(
         /^vscode:\/\/file\/.*\/src\/designs\/social\.design\.tsx:41:7$/,
@@ -378,8 +380,11 @@ test("lays out the Studio workspace and exports from the header", async () => {
         .getByText("field-notes/social/launch/badge", { exact: true })
         .waitFor();
       await inspector
-        .getByRole("link", { name: "src/designs/social.design.tsx:12:9" })
+        .getByText("src/designs/social.design.tsx:12:9", { exact: true })
         .waitFor();
+      expect(await sourceLink.getAttribute("href")).toMatch(
+        /\/src\/designs\/social\.design\.tsx:12:9$/,
+      );
       expect(await badge.getAttribute("aria-current")).toBe("true");
       expect(await artboards.count()).toBe(2);
       await frameList
