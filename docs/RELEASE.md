@@ -1,12 +1,12 @@
 # npm release
 
-Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. For 0.2.0, both packages release together. The initializer and generated projects pin the SDK at 0.2.0.
+Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. Both packages release together at 0.3.0. The initializer and generated projects pin the SDK at 0.3.0.
 
-## 0.2.0 highlights
+## 0.3.0 highlights
 
-- Studio adds project, page, and frame views, floating panels, frame multi-selection, and exports scoped to the current view or selected frames.
-- Exports reuse matching images and report which files were rendered or cached. Use `--force` to render again. Older per-image export metadata is migrated as images are re-exported.
-- The initializer offers recommended setup or files only, with optional samples. New projects keep designs in `src/` and export to `outputs/`.
+- Studio supports pinned design threads with replies, resolution, and handoff to a configured local agent. The CLI can list threads and post agent replies. Each thread is stored in `.designkit/threads/<thread-id>.json` for sharing through Git. Thread files from earlier development builds are ignored.
+- Studio can open a frame's source location in VS Code. The starter includes three sample projects with reusable artwork.
+- The CLI adds `export --watch` and accounts for renderer changes when deciding whether to reuse images. New starters export to `output/`. In a 0.2.0 starter, `designkit migrate` previews the switch from `outputs/`, and `designkit migrate --apply` applies it while preserving existing exports.
 
 ## Try the packed release
 

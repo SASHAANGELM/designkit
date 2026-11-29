@@ -222,3 +222,9 @@ Before public release, choose and verify distinct registry names, confirm the co
 
 - Studio and the CLI store each thread and its replies in `.designkit/threads/<thread-id>.json`. The flat path keeps one Git file per conversation and removes the directory that held split replies. The per-thread lock still serializes edits in a checkout. Deleting a thread removes the JSON file. Older layouts are ignored and their files stay on disk.
 - On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and all 71 tests from `pnpm test` passed. In a temporary workspace, `designkit threads reply` wrote to the flat file and `designkit threads list --json` returned the reply. Ran `designkit export --frame field-notes/social/launch --scale 2 --json`, inspected the 2160 × 2160 PNG, and verified a repeat export reused it after another CLI reply.
+
+## npm 0.3.0 release preparation
+
+- Both packages use 0.3.0 for the new Studio threads, export watch mode, and workspace migration. The CLI reports 0.3.0, and the packed initializer and starter pin the SDK to 0.3.0. The public registry listed 0.2.0 as latest for both names and had neither 0.3.0 version.
+- On macOS arm64 with Node 26.12.0, npm 11.20.0, and pnpm 12.14.0, a clean source copy passed `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm lint`, `pnpm typecheck`, and all 71 tests from `pnpm test`. Both archives passed `npm publish --dry-run --access public`. The packed initializer created blank and sample starters outside the workspace. The packed sample passed install, setup, typecheck, list, and check. Inspected its 2160 × 2160 PNG and verified a repeat export reused it.
+- Hosted verification is pending for the release candidate. On the latest hosted main run, five matrix jobs failed at `pnpm test` and macOS with Node 24 passed. Publication is pending approval. [Hosted CI run](https://github.com/SASHAANGELM/designkit/actions/runs/46310414887)
