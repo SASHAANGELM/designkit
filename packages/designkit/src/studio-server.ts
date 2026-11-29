@@ -234,9 +234,9 @@ export async function startStudio(
                   input.action === "create" || input.action === "reply"
                     ? 201
                     : 200,
-                  {
-                    thread: await saveThread(config.root, input),
-                  },
+                  input.action === "deleteThread"
+                    ? { deleted: (await saveThread(config.root, input)).id }
+                    : { thread: await saveThread(config.root, input) },
                 );
             } catch (error) {
               if (error instanceof ThreadConflict)

@@ -71,6 +71,12 @@ export type ThreadChange =
       revision: string;
       status: ThreadRecord["status"];
     }
+  | {
+      action: "deleteThread";
+      id: string;
+      revision: string;
+      conversationRevision: string;
+    }
   | { action: "reattach"; id: string; revision: string; anchor: ThreadAnchor }
   | {
       action: "update";

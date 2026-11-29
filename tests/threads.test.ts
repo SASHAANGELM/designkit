@@ -65,6 +65,25 @@ test("opens a legacy pin in place and promotes it on its first reply", async () 
     await expect(
       replyToThread(root, "../escape", "Hello", "agent"),
     ).rejects.toThrow();
+
+    const deletion = {
+      action: "deleteThread" as const,
+      id: legacy.id,
+      revision: promoted.revision,
+      conversationRevision: first.conversationRevision,
+    };
+    await expect(saveThread(root, deletion)).rejects.toThrow(
+      "This conversation changed",
+    );
+    await saveThread(root, {
+      ...deletion,
+      conversationRevision: promoted.conversationRevision,
+    });
+    expect(await listThreads(root)).toEqual([]);
+    expect(await readFile(original, "utf8")).toBe(originalText);
+    await expect(
+      replyToThread(root, legacy.id, "Late reply", "agent"),
+    ).rejects.toThrow("This thread was removed");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -21,6 +21,7 @@ import type {
 } from "./render-types.js";
 import { ThreadPin, ThreadsPanel, useStudioThreads } from "./studio-threads.js";
 import { Button } from "./studio-ui/button.js";
+import { Icon } from "./studio-ui/icon.js";
 import { NativeSelect } from "./studio-ui/native-select.js";
 import {
   Popover,
@@ -42,64 +43,6 @@ type View = Point & { scale: number };
 type Placement = Point & { frame: RootInfo };
 type Bounds = Point & { width: number; height: number };
 type Destination = "home" | "project" | "page" | "frame";
-type IconName =
-  | "frame"
-  | "project"
-  | "page"
-  | "chevron"
-  | "minus"
-  | "plus"
-  | "fit"
-  | "export"
-  | "copy"
-  | "warning";
-
-const icons: Record<IconName, ReactNode> = {
-  frame: (
-    <>
-      <path d="M6 3 4 17M12 3l-2 14M3 8h13M2 12h13" />
-    </>
-  ),
-  project: <path d="M2 6h6l2 2h8v8H2z" />,
-  page: (
-    <>
-      <path d="M6 5V3h9v11h-2" />
-      <rect x="3" y="6" width="9" height="11" rx="1" />
-    </>
-  ),
-  chevron: <path d="m5 8 5 5 5-5" />,
-  minus: <path d="M4 10h12" />,
-  plus: <path d="M4 10h12m-6-6v12" />,
-  fit: <path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4" />,
-  export: <path d="M10 3v10M6 9l4 4 4-4M4 14v3h12v-3" />,
-  copy: (
-    <>
-      <rect x="7" y="6" width="10" height="11" rx="2" />
-      <path d="M13 3H5a2 2 0 0 0-2 2v8" />
-    </>
-  ),
-  warning: (
-    <path d="M10 5v5m0 3v1M9 2 2 15a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2L11 2a1 1 0 0 0-2 0Z" />
-  ),
-};
-
-function Icon({ name }: { name: IconName }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.45"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {icons[name]}
-    </svg>
-  );
-}
 
 function NavigationButton({
   kind,
@@ -896,10 +839,12 @@ function Studio() {
   const [placingThread, setPlacingThread] = useState(false);
   const [threadDraft, setThreadDraft] = useState<ThreadAnchor>();
   const [selectedThread, setSelectedThread] = useState<DesignThread>();
-  const [threadFocus, setThreadFocus] = useState<DesignThread>();
+  const [expandedThreads, setExpandedThreads] = useState({
+    open: true,
+    resolved: false,
+  });
   const [movingThread, setMovingThread] = useState(false);
   const threadId = selectedThread?.id;
-  const threadsToggle = useRef<HTMLButtonElement | null>(null);
   const lastFit = useRef<string | undefined>(undefined);
   const drag = useRef<
     (Point & { view: View; frame?: string; moved: boolean }) | null
@@ -947,7 +892,7 @@ function Studio() {
         ? "Fit selected frame"
         : "Fit page";
   const visiblePositions = focused ? (active ? [active] : []) : positions;
-  const threadStore = useStudioThreads(threadsOpen && !overview);
+  const threadStore = useStudioThreads(!overview);
   const knownPages = new Set(
     projects.flatMap(({ pages }) =>
       pages.map(({ projectId, id }) => `${projectId}/${id}`),
@@ -964,6 +909,21 @@ function Studio() {
             !knownPages.has(target))
         );
       });
+  const threadNumbers = new Map(
+    pageThreads.map(({ id }, index) => [id, index + 1]),
+  );
+  const viewThreads = focused
+    ? pageThreads.filter(({ anchor }) => {
+        if (anchor.kind !== "frame" || !activeKey) return false;
+        const [project, page, frame] = anchor.selector.split("/");
+        if (`${project}/${page}/${frame}` !== activeKey) return false;
+        return (
+          !nestedId ||
+          anchor.selector === frameKey ||
+          Boolean(describeThread(anchor).point)
+        );
+      })
+    : pageThreads;
   useFrameState(registry, true, setReport);
 
   function describeThread(anchor: ThreadAnchor, includeNearby = false) {
@@ -1039,7 +999,6 @@ function Studio() {
   }
 
   function clearThreadSelection() {
-    setThreadFocus(undefined);
     cancelThreadPlacement();
     setSelectedThread(undefined);
   }
@@ -1050,47 +1009,59 @@ function Studio() {
     setMovingThread(false);
   }
 
-  function closeThreads() {
-    setThreadsOpen(false);
+  function toggleThreads() {
     clearThreadSelection();
-    threadStore.refresh();
-    threadsToggle.current?.focus();
+    setThreadsOpen(!threadsOpen);
+  }
+
+  function toggleThreadSection(status: DesignThread["status"]) {
+    if (expandedThreads[status] && selectedThread?.status === status)
+      clearThreadSelection();
+    setExpandedThreads({
+      ...expandedThreads,
+      [status]: !expandedThreads[status],
+    });
   }
 
   function showSavedThread(thread: DesignThread) {
     cancelThreadPlacement();
+    if (!expandedThreads[thread.status] && thread.id === threadId) {
+      setSelectedThread(undefined);
+      return;
+    }
+    if (!expandedThreads[thread.status])
+      setExpandedThreads({ ...expandedThreads, [thread.status]: true });
     setSelectedThread(thread);
   }
 
   function selectThread(thread?: DesignThread) {
     clearThreadSelection();
     if (!thread) return;
-    if (
-      focused &&
-      pageKey &&
-      !describeThread(thread.anchor).point &&
-      thread.anchor.selector.split("/").slice(0, 2).join("/") === pageKey
-    )
-      navigate("page", pageKey);
     setSelectedThread(thread);
-    setThreadFocus(thread);
+    const { anchor } = thread;
+    const onPage = anchor.selector.split("/").slice(0, 2).join("/") === pageKey;
+    if (!onPage) return;
+    if (anchor.kind === "frame") {
+      const bounds =
+        focused && active
+          ? boundsOf(active, selectedNested)
+          : boundsForFrame(anchor.selector);
+      setFocusRequest(bounds);
+    } else if (canvas.current && !focused) {
+      const { left, right, top, bottom } = canvasArea(canvas.current);
+      moveView(
+        {
+          scale: view.scale,
+          x: (left + right) / 2 - anchor.x * view.scale,
+          y:
+            top +
+            (bottom - top) * (canvas.current.clientWidth <= 660 ? 0.24 : 0.5) -
+            anchor.y * view.scale,
+        },
+        true,
+      );
+    }
   }
-
-  const focusContext = threadFocus && describeThread(threadFocus.anchor);
-  const pendingNested =
-    focusContext?.warning === "Waiting for the frame preview.";
-  const fallbackBounds =
-    threadFocus?.anchor.kind === "frame" && pendingNested
-      ? boundsForFrame(
-          threadFocus.anchor.selector.split("/").slice(0, 3).join("/"),
-        )
-      : undefined;
-  const focusX =
-    focusContext?.point?.x ??
-    (fallbackBounds && fallbackBounds.x + fallbackBounds.width / 2);
-  const focusY =
-    focusContext?.point?.y ??
-    (fallbackBounds && fallbackBounds.y + fallbackBounds.height / 2);
 
   const popupAnchor = threadDraft ?? selectedThread?.anchor;
   const popupPoint = popupAnchor && describeThread(popupAnchor).point;
@@ -1269,6 +1240,10 @@ function Studio() {
         (alignTopLeft ? top : (top + bottom - bounds.height * scale) / 2) -
         bounds.y * scale,
     };
+    moveView(target, animate);
+  }
+
+  function moveView(target: View, animate: boolean) {
     stopAnimation();
     if (
       !animate ||
@@ -1327,21 +1302,6 @@ function Studio() {
     selectedNested,
   ]);
 
-  useLayoutEffect(() => {
-    if (!threadFocus) return;
-    if (focusX !== undefined && focusY !== undefined && canvas.current) {
-      const { left, right, top, bottom } = canvasArea(canvas.current);
-      const verticalPosition = canvas.current.clientWidth <= 660 ? 0.24 : 0.5;
-      stopAnimation();
-      setView(({ scale }) => ({
-        scale,
-        x: (left + right) / 2 - focusX * scale,
-        y: top + (bottom - top) * verticalPosition - focusY * scale,
-      }));
-    }
-    if (!pendingNested) setThreadFocus(undefined);
-  }, [threadFocus, focusX, focusY, pendingNested, focused]);
-
   useEffect(() => {
     const restore = () => {
       stopAnimation();
@@ -1379,6 +1339,17 @@ function Studio() {
     if (replace) history.replaceState(null, "", url);
     else history.pushState(null, "", url);
     setRoute(readLocation());
+  }
+
+  function resetPage() {
+    if (!pageKey) return;
+    clearThreadSelection();
+    if (destination === "page" && !pageSelection.length && !route.legacy) {
+      if (positions.length) fit(pageBounds(positions), { page: true });
+      return;
+    }
+    lastFit.current = undefined;
+    navigate("page", pageKey);
   }
 
   function zoom(factor: number, absolute = false) {
@@ -1445,6 +1416,7 @@ function Studio() {
     event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean },
   ) {
     if (!pageKey) return;
+    clearThreadSelection();
     stopAnimation();
     let next = key ? [key] : [];
     if (key && (event.shiftKey || event.metaKey || event.ctrlKey)) {
@@ -1680,14 +1652,7 @@ function Studio() {
                 kind="page"
                 name={page?.name}
                 current={destination === "page"}
-                onNavigate={() =>
-                  navigate(
-                    "page",
-                    destination === "page" && selectedKeys.length
-                      ? selectedKeys
-                      : context,
-                  )
-                }
+                onNavigate={resetPage}
               >
                 {pages.length
                   ? pages.map((item) => (
@@ -1699,12 +1664,9 @@ function Studio() {
                             item.id === page?.id ? "true" : undefined
                           }
                           onClick={() =>
-                            navigate(
-                              "page",
-                              item.id === page?.id
-                                ? context
-                                : `${item.projectId}/${item.id}`,
-                            )
+                            item.id === page?.id
+                              ? resetPage()
+                              : navigate("page", `${item.projectId}/${item.id}`)
                           }
                         >
                           <Icon name="page" />
@@ -1958,37 +1920,43 @@ function Studio() {
                 </div>
               )}
               {threadsOpen &&
-                pageThreads.map((thread, index) => {
-                  const { point } = describeThread(thread.anchor);
-                  if (!point) return null;
-                  return (
-                    <ThreadPin
-                      key={thread.id}
-                      point={{
-                        x: view.x + point.x * view.scale,
-                        y: view.y + point.y * view.scale,
-                      }}
-                      number={index + 1}
-                      selected={thread.id === threadId}
-                      resolved={thread.status === "resolved"}
-                      disabled={threadStore.busy || placingThread}
-                      placing={placingThread}
-                      onSelect={() => selectThread(thread)}
-                      onDrop={async (x, y) => {
-                        const anchor = anchorAt(x, y);
-                        if (!anchor) return;
-                        const result = await threadStore.save({
-                          action: "reattach",
-                          id: thread.id,
-                          revision: thread.revision,
-                          anchor,
-                        });
-                        if (result && thread.id === threadId)
-                          showSavedThread(result);
-                      }}
-                    />
-                  );
-                })}
+                viewThreads
+                  .filter(({ status }) => expandedThreads[status])
+                  .map((thread) => {
+                    const { point } = describeThread(thread.anchor);
+                    if (!point) return null;
+                    return (
+                      <ThreadPin
+                        key={thread.id}
+                        point={{
+                          x: view.x + point.x * view.scale,
+                          y: view.y + point.y * view.scale,
+                        }}
+                        number={threadNumbers.get(thread.id)!}
+                        selected={thread.id === threadId}
+                        resolved={thread.status === "resolved"}
+                        disabled={threadStore.busy || placingThread}
+                        placing={placingThread}
+                        onSelect={() =>
+                          selectThread(
+                            thread.id === threadId ? undefined : thread,
+                          )
+                        }
+                        onDrop={async (x, y) => {
+                          const anchor = anchorAt(x, y);
+                          if (!anchor) return;
+                          const result = await threadStore.save({
+                            action: "reattach",
+                            id: thread.id,
+                            revision: thread.revision,
+                            anchor,
+                          });
+                          if (result && thread.id === threadId)
+                            showSavedThread(result);
+                        }}
+                      />
+                    );
+                  })}
               {threadsOpen &&
                 threadDraft &&
                 (() => {
@@ -1997,12 +1965,15 @@ function Studio() {
                   return (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute z-1 size-6 -translate-x-1/2 translate-y-[-85%] rotate-45 rounded-t-full rounded-bl-full border-2 border-solid border-white bg-studio-primary shadow-md"
+                      className="studio-thread-pin pointer-events-none"
+                      data-draft=""
                       style={{
                         left: view.x + point.x * view.scale,
                         top: view.y + point.y * view.scale,
                       }}
-                    />
+                    >
+                      <Icon name="comment" />
+                    </span>
                   );
                 })()}
             </div>
@@ -2047,37 +2018,20 @@ function Studio() {
               >
                 <Icon name="fit" />
               </Button>
-              <Button
-                ref={threadsToggle}
-                variant="ghost"
-                className="min-h-7 px-2 text-[12px]"
-                aria-expanded={threadsOpen}
-                disabled={!pageKey || threadStore.busy}
-                onClick={() =>
-                  threadsOpen ? closeThreads() : setThreadsOpen(true)
-                }
-              >
-                Threads
-              </Button>
             </div>
           </>
         )}
-        {page && (destination === "page" || (focused && threadsOpen)) && (
+        {page && !overview && (
           <nav
             className={
               panelClass +
-              " left-3 w-[clamp(142px,16vw,210px)] px-2 py-3" +
-              (threadsOpen ? " flex flex-col gap-2 overflow-hidden" : "")
+              " left-3 flex w-[clamp(142px,16vw,210px)] flex-col gap-[22px] overflow-hidden px-2 py-3 max-[660px]:gap-2"
             }
             aria-labelledby={focused ? "dk-threads-title" : "dk-frames-heading"}
             ref={frameList}
           >
             {destination === "page" && (
-              <div
-                className={
-                  threadsOpen ? "max-h-[45%] shrink-0 overflow-auto" : undefined
-                }
-              >
+              <div className="max-h-[45%] shrink-0 overflow-auto max-[660px]:max-h-[16dvh]">
                 <h2
                   id="dk-frames-heading"
                   className={panelTitleClass + " px-[7px]"}
@@ -2088,17 +2042,22 @@ function Studio() {
                 <ul className={navigationListClass}>{frameItems("page")}</ul>
               </div>
             )}
-            {threadsOpen && pageKey && (
+            {pageKey && (
               <ThreadsPanel
-                key={pageKey}
-                threads={pageThreads}
+                key={focused ? frameKey : pageKey}
+                threads={viewThreads}
+                numberOf={(thread) => threadNumbers.get(thread.id) ?? 0}
+                visible={threadsOpen}
+                expanded={expandedThreads}
+                onToggleVisibility={toggleThreads}
+                onToggleSection={toggleThreadSection}
                 selected={selectedThread}
                 draft={threadDraft}
                 placing={placingThread}
                 moving={movingThread}
                 store={threadStore}
                 describe={describeThread}
-                onClose={closeThreads}
+                onDismiss={clearThreadSelection}
                 onSelect={selectThread}
                 onSaved={showSavedThread}
                 viewport={canvas}
@@ -2107,11 +2066,14 @@ function Studio() {
                 screenPoint={popupScreenPoint}
                 onPlace={() => {
                   clearThreadSelection();
+                  setExpandedThreads({ ...expandedThreads, open: true });
                   setPlacingThread(!placingThread);
                   if (!placingThread)
                     canvas.current?.focus({ preventScroll: true });
                 }}
-                onMove={() => {
+                onMove={(thread) => {
+                  clearThreadSelection();
+                  setSelectedThread(thread);
                   setMovingThread(true);
                   setPlacingThread(true);
                   canvas.current?.focus({ preventScroll: true });

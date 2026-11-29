@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 export {
   Anchor as PopoverAnchor,
   Close as PopoverClose,
+  Portal as PopoverPortal,
   Root as Popover,
   Trigger as PopoverTrigger,
 } from "@radix-ui/react-popover";

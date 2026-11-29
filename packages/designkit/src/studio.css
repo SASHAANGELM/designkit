@@ -132,3 +132,32 @@
     )
     0 0 / 28px 28px;
 }
+
+@utility studio-thread-pin {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  width: 29px;
+  height: 29px;
+  place-items: center;
+  transform: translate(-2px, calc(-100% + 2px));
+  border: 1px solid #bba9ff;
+  border-radius: 10px 10px 10px 2px;
+  background: #493777;
+  box-shadow: 0 3px 10px #0009;
+  color: #f4eeff;
+
+  &[data-resolved] {
+    border-color: #706c7b;
+    background: #373541;
+    color: #e1deeb;
+  }
+
+  &:enabled:hover,
+  &[aria-pressed="true"],
+  &[data-draft] {
+    border-color: var(--color-studio-accent);
+    background: var(--color-studio-accent);
+    color: #21183b;
+  }
+}

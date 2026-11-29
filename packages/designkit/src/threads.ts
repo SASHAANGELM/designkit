@@ -69,6 +69,12 @@ const threadSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
+const deletedThreadSchema = z.strictObject({
+  version: z.literal(1),
+  id,
+  deleted: z.literal(true),
+});
+const storedThreadSchema = z.union([threadSchema, deletedThreadSchema]);
 const conversationRevision = z.string().regex(/^[a-f0-9]{64}$/);
 const commentTarget = { id, revision: id, conversationRevision, commentId: id };
 
@@ -93,6 +99,12 @@ export const threadRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("reply"), id, text }),
   z.strictObject({ action: z.literal("editComment"), ...commentTarget, text }),
   z.strictObject({ action: z.literal("deleteComment"), ...commentTarget }),
+  z.strictObject({
+    action: z.literal("deleteThread"),
+    id,
+    revision: id,
+    conversationRevision,
+  }),
   z.strictObject({ action: z.literal("setStatus"), id, revision: id, status }),
   z.strictObject({ action: z.literal("reattach"), id, revision: id, anchor }),
   z.strictObject({
@@ -160,9 +172,9 @@ async function readThread(root: string, threadId: string) {
       root,
       threadPath(threadId),
       threadId,
-      threadSchema,
+      storedThreadSchema,
     );
-    if (current) return current;
+    if (current) return "deleted" in current ? undefined : current;
   }
   if (await directoryExists(root, legacyCommentsDirectory)) {
     const previous = await readRecord(
@@ -249,6 +261,7 @@ async function updateThread<T>(
   ) => {
     record: ThreadRecord & { replies: ThreadReply[] };
     result: T;
+    remove?: boolean;
   },
 ) {
   const path = await outputPath(root, threadPath(id.parse(threadId)), true);
@@ -273,8 +286,14 @@ async function updateThread<T>(
       root,
       stored,
     );
-    const { record, result } = update(current, conversationRevision);
-    await writeOutput(path, serialize(record), true);
+    const { record, result, remove } = update(current, conversationRevision);
+    // A marker also suppresses legacy records and replies for this ID.
+    const data = remove
+      ? Buffer.from(
+          JSON.stringify({ version: 1, id: threadId, deleted: true }) + "\n",
+        )
+      : serialize(record);
+    await writeOutput(path, data, true);
     return { result, thread: await withReplies(root, record) };
   } finally {
     await rmdir(lock);
@@ -351,6 +370,12 @@ export async function saveThread(
         updatedAt: new Date().toISOString(),
       };
       switch (input.action) {
+        case "deleteThread":
+          if (conversationRevision !== input.conversationRevision)
+            throw new ThreadConflict(
+              "This conversation changed. Reload threads before deleting it.",
+            );
+          return { record: updated, result: undefined, remove: true };
         case "reattach":
           updated.anchor = input.anchor;
           break;

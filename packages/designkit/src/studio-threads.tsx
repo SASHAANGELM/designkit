@@ -12,6 +12,14 @@ import type {
   DesignThread,
 } from "./thread-types.js";
 import { Button } from "./studio-ui/button.js";
+import { Icon } from "./studio-ui/icon.js";
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "./studio-ui/popover.js";
 
 async function threadRequest(request: ThreadRequest, signal?: AbortSignal) {
   const response = await fetch("/api/threads", {
@@ -27,6 +35,7 @@ async function threadRequest(request: ThreadRequest, signal?: AbortSignal) {
   });
   const data = (await response.json()) as {
     threads?: DesignThread[];
+    deleted?: string;
     thread?: DesignThread;
     launcher?: AgentLauncherStatus;
     errors?: { message: string }[];
@@ -106,6 +115,18 @@ export function useStudioThreads(open: boolean) {
     return thread;
   }
 
+  async function remove(thread: DesignThread) {
+    const data = await act({
+      action: "deleteThread",
+      id: thread.id,
+      revision: thread.revision,
+      conversationRevision: thread.conversationRevision,
+    });
+    if (data?.deleted !== thread.id) return false;
+    setThreads((previous) => previous?.filter(({ id }) => id !== thread.id));
+    return true;
+  }
+
   async function launch(threads: AgentThreadSelection[]) {
     const data = await act({ action: "launch", threads });
     if (!data?.launcher) return false;
@@ -123,6 +144,7 @@ export function useStudioThreads(open: boolean) {
     error: actionError || listError,
     busy,
     save,
+    remove,
     refresh,
     launcher,
     launch,
@@ -137,18 +159,65 @@ type ThreadContext = {
   point?: { x: number; y: number };
 };
 
+const iconButtonClass =
+  "grid size-[26px] shrink-0 cursor-pointer list-none place-items-center rounded-[5px] border border-solid border-studio-border bg-studio-surface text-studio-muted hover:border-studio-accent hover:text-studio-accent focus-visible:outline-2 focus-visible:outline-studio-accent aria-pressed:border-studio-accent aria-pressed:text-studio-accent [&::-webkit-details-marker]:hidden";
+
+const menuItemClass =
+  "w-full rounded px-2 py-1.5 text-left text-xs hover:enabled:bg-studio-surface focus-visible:bg-studio-surface";
+
+function ThreadMenu({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="plain"
+          className="grid size-6 shrink-0 place-items-center rounded-[5px] text-studio-muted hover:bg-studio-surface aria-expanded:bg-studio-surface"
+          aria-label={label}
+          title={label}
+          data-thread-trigger
+        >
+          <Icon name="more" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverPortal>
+        <PopoverContent
+          data-thread-menu
+          aria-label={label}
+          onOpenAutoFocus={undefined}
+          align="end"
+          sideOffset={4}
+          className="grid w-max min-w-[152px] rounded-[7px] border-[#494552] p-1"
+        >
+          {children}
+        </PopoverContent>
+      </PopoverPortal>
+    </Popover>
+  );
+}
+
 type Point = { x: number; y: number };
 type ElementRef = RefObject<HTMLElement | null>;
 
 export function ThreadsPanel({
   threads,
+  numberOf,
+  visible,
+  expanded,
+  onToggleVisibility,
+  onToggleSection,
   selected,
   draft,
   placing,
   moving,
   store,
   describe,
-  onClose,
+  onDismiss,
   onPlace,
   onMove,
   onSelect,
@@ -160,15 +229,20 @@ export function ThreadsPanel({
   screenPoint,
 }: {
   threads: DesignThread[];
+  numberOf: (thread: DesignThread) => number;
+  visible: boolean;
+  expanded: Record<DesignThread["status"], boolean>;
+  onToggleVisibility: () => void;
+  onToggleSection: (status: DesignThread["status"]) => void;
   selected?: DesignThread;
   draft?: ThreadAnchor;
   placing: boolean;
   moving: boolean;
   store: ReturnType<typeof useStudioThreads>;
   describe: (anchor: ThreadAnchor, includeNearby?: boolean) => ThreadContext;
-  onClose: () => void;
+  onDismiss: () => void;
   onPlace: () => void;
-  onMove: () => void;
+  onMove: (thread: DesignThread) => void;
   onSelect: (thread?: DesignThread) => void;
   onCancelDraft: () => void;
   onSaved: (thread: DesignThread) => void;
@@ -179,11 +253,14 @@ export function ThreadsPanel({
 }) {
   const [feedback, setFeedback] = useState("");
   const [popupFeedback, setPopupFeedback] = useState("");
+  const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
   const [launchItems, setLaunchItems] = useState<DesignThread[]>();
   const [launchFromPopup, setLaunchFromPopup] = useState(false);
   const anchor = draft ?? selected?.anchor;
+  const selectedNumber = selected && numberOf(selected);
   const open = threads.filter(({ status }) => status === "open");
+  const resolved = threads.filter(({ status }) => status === "resolved");
   const checkedOpen = open.filter(({ id }) => checked.includes(id));
   const latest =
     selected && store.threads?.find(({ id }) => id === selected.id);
@@ -284,50 +361,143 @@ export function ThreadsPanel({
     </div>
   );
 
+  function actionsFor(thread: DesignThread, fromPopup = false) {
+    const current = store.threads?.find(({ id }) => id === thread.id);
+    const outdated = !current || current.revision !== thread.revision;
+    const disabled = store.busy || outdated;
+    const action = (
+      label: string,
+      onClick: () => void,
+      unavailable = disabled,
+      danger = false,
+    ) => (
+      <PopoverClose asChild>
+        <Button
+          variant="plain"
+          className={menuItemClass + (danger ? " text-studio-error" : "")}
+          disabled={unavailable}
+          onClick={onClick}
+        >
+          {label}
+        </Button>
+      </PopoverClose>
+    );
+
+    return (
+      <>
+        {action(
+          "Copy thread prompt",
+          () =>
+            current &&
+            void copy([current], fromPopup ? setPopupFeedback : setFeedback),
+          !current,
+        )}
+        {action(
+          thread.status === "open" ? "Resolve thread" : "Reopen thread",
+          async () => {
+            const result = await store.save({
+              action: "setStatus",
+              id: thread.id,
+              revision: thread.revision,
+              status: thread.status === "open" ? "resolved" : "open",
+            });
+            if (result && selected?.id === result.id) onSaved(result);
+          },
+        )}
+        {action("Move pin", () => onMove(thread))}
+        {current?.status === "open" &&
+          launcher?.name &&
+          !launcher.running &&
+          action("Run in agent", () => {
+            setLaunchFromPopup(fromPopup);
+            setLaunchItems([current]);
+          })}
+        {action(
+          "Delete thread",
+          async () => {
+            if (
+              !window.confirm(
+                `Delete thread ${numberOf(thread)} and its comments?`,
+              )
+            )
+              return;
+            if (await store.remove(thread)) {
+              if (selected?.id === thread.id) select();
+              setFeedback("Thread deleted.");
+            }
+          },
+          disabled ||
+            current?.conversationRevision !== thread.conversationRevision,
+          true,
+        )}
+      </>
+    );
+  }
+
   function threadRows(items: DesignThread[]) {
     return (
       <ul className="m-0 grid grid-cols-1 list-none gap-1 p-0">
-        {items.map((thread) => (
-          <li key={thread.id} className="flex min-w-0 items-center gap-1">
-            {thread.status === "open" && (
-              <input
-                type="checkbox"
-                aria-label={`Select thread ${threads.indexOf(thread) + 1}`}
-                checked={checked.includes(thread.id)}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  setChecked((ids) =>
-                    enabled
-                      ? [...ids, thread.id]
-                      : ids.filter((id) => id !== thread.id),
-                  );
-                }}
-              />
-            )}
-            <Button
-              variant="ghost"
-              className="flex min-h-6 min-w-0 flex-1 justify-start gap-2 overflow-hidden px-1 text-left aria-current:bg-studio-accent-surface"
-              aria-current={
-                thread.id === selected?.id && !draft ? "true" : undefined
-              }
-              disabled={store.busy}
-              onClick={() => select(thread)}
+        {items.map((thread) => {
+          const firstReply = thread.replies[0];
+          const author =
+            !thread.text && firstReply?.author === "agent" ? "Agent" : "User";
+          return (
+            <li
+              key={thread.id}
+              className="relative flex min-w-0 items-center gap-1"
             >
-              <span>{threads.indexOf(thread) + 1}</span>
-              <span className="min-w-0 flex-1 truncate">
-                {thread.text || thread.replies[0]?.text || "Empty thread"}
-              </span>
-              {thread.replies.length > 0 && (
-                <small
-                  aria-label={`${thread.replies.length} ${thread.replies.length === 1 ? "reply" : "replies"}`}
-                  className="ms-auto tabular-nums"
-                >
-                  {thread.replies.length}
-                </small>
+              {selecting && thread.status === "open" && (
+                <input
+                  type="checkbox"
+                  aria-label={`Select thread ${numberOf(thread)}`}
+                  checked={checked.includes(thread.id)}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setChecked((ids) =>
+                      enabled
+                        ? [...ids, thread.id]
+                        : ids.filter((id) => id !== thread.id),
+                    );
+                  }}
+                />
               )}
-            </Button>
-          </li>
-        ))}
+              <Button
+                variant="plain"
+                data-thread-trigger
+                className="flex min-w-0 flex-1 items-start justify-start gap-2 overflow-hidden rounded-md border border-solid border-transparent p-[7px] pe-[34px] text-left text-studio-foreground hover:bg-studio-surface aria-current:border-[#51436e] aria-current:bg-studio-accent-surface"
+                aria-current={
+                  thread.id === selected?.id && !draft ? "true" : undefined
+                }
+                disabled={store.busy}
+                onClick={() =>
+                  select(thread.id === selected?.id ? undefined : thread)
+                }
+              >
+                <span
+                  className="grid size-[21px] shrink-0 place-items-center rounded-[7px_7px_7px_2px] border border-solid border-[#51436e] bg-studio-accent-surface text-[11px] font-[650] text-[#ded4ff] data-resolved:border-[#706c7b] data-resolved:bg-[#373541] data-resolved:text-[#e1deeb]"
+                  data-resolved={thread.status === "resolved" || undefined}
+                >
+                  {numberOf(thread)}
+                </span>
+                <span className="grid min-w-0 gap-[3px] text-xs">
+                  <strong>
+                    {thread.text || firstReply ? author : "Empty thread"}
+                  </strong>
+                  {(thread.text || firstReply) && (
+                    <span className="truncate font-normal text-studio-muted">
+                      {thread.text || firstReply?.text}
+                    </span>
+                  )}
+                </span>
+              </Button>
+              <div className="absolute end-[5px] top-[5px]">
+                <ThreadMenu label={`Thread ${numberOf(thread)} actions`}>
+                  {actionsFor(thread)}
+                </ThreadMenu>
+              </div>
+            </li>
+          );
+        })}
       </ul>
     );
   }
@@ -335,69 +505,98 @@ export function ThreadsPanel({
   return (
     <section
       aria-labelledby="dk-threads-title"
-      className="grid min-h-0 flex-1 grid-cols-1 content-start gap-2 overflow-x-hidden overflow-y-auto border-0 border-t border-solid border-studio-border px-1 pt-2"
+      className="grid min-h-0 flex-1 grid-cols-1 content-start gap-[7px] overflow-x-hidden overflow-y-auto p-px"
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !store.busy) {
+        if (
+          event.key === "Escape" &&
+          !store.busy &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest("[data-thread-menu]")
+          )
+        ) {
           event.stopPropagation();
           if (launchItems) setLaunchItems(undefined);
           else if (draft || placing) onCancelDraft();
-          else onClose();
+          else if (selected) onDismiss();
         }
       }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="dk-threads-title" className="m-0 text-[13px] font-semibold">
+      <div className="flex flex-wrap items-center justify-between gap-1 pl-[7px]">
+        <h2 id="dk-threads-title" className="m-0 text-xs font-[670]">
           Threads
         </h2>
-        <Button
-          variant="plain"
-          aria-label="Close threads"
-          disabled={store.busy}
-          onClick={onClose}
-        >
-          ×
-        </Button>
+        {threads.length > 0 && (
+          <div className="ml-auto flex gap-1">
+            {visible && (
+              <>
+                <Button
+                  variant="outline"
+                  className={iconButtonClass}
+                  title={placing ? "Cancel placement" : "Place pin"}
+                  aria-label={
+                    placing ? "Cancel pin placement" : "Place pin on canvas"
+                  }
+                  aria-pressed={placing}
+                  disabled={!store.threads || store.busy}
+                  onClick={onPlace}
+                >
+                  <Icon name="addComment" />
+                </Button>
+                <Button
+                  variant="outline"
+                  className={iconButtonClass}
+                  title="Copy open threads"
+                  aria-label="Copy open threads"
+                  disabled={!open.length}
+                  onClick={() => void copy(open)}
+                >
+                  <Icon name="copy" />
+                </Button>
+              </>
+            )}
+            <Button
+              variant="outline"
+              className={iconButtonClass}
+              title={
+                visible ? "Hide threads and pins" : "Show threads and pins"
+              }
+              aria-label={
+                visible ? "Hide threads and pins" : "Show threads and pins"
+              }
+              aria-expanded={visible}
+              aria-controls="dk-thread-groups"
+              disabled={store.busy}
+              onClick={onToggleVisibility}
+            >
+              <Icon name={visible ? "eye" : "eyeOff"} />
+            </Button>
+          </div>
+        )}
       </div>
-      <div className="flex flex-wrap gap-1">
-        <Button
-          variant="ghost"
-          disabled={!store.threads || store.busy}
-          aria-pressed={placing}
-          className="min-h-6 px-1.5"
-          onClick={onPlace}
-        >
-          {placing ? "Cancel placement" : "Place pin"}
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={!open.length}
-          className="min-h-6 px-1.5"
-          onClick={() => void copy(open)}
-        >
-          Copy open threads
-        </Button>
-        {checkedOpen.length > 0 && (
+      {visible && checkedOpen.length > 0 && (
+        <div className="flex flex-wrap gap-1">
           <Button variant="ghost" onClick={() => void copy(checkedOpen)}>
             Copy selected
           </Button>
-        )}
-        {launcher?.name && checkedOpen.length > 0 && (
-          <Button
-            variant="ghost"
-            disabled={
-              store.busy ||
-              launcher.running ||
-              checkedOpen.length > agentThreadLimit
-            }
-            onClick={() => {
-              setLaunchFromPopup(false);
-              setLaunchItems(checkedOpen);
-            }}
-          >
-            Run selected in agent
-          </Button>
-        )}
-      </div>
+          {launcher?.name && (
+            <Button
+              variant="ghost"
+              disabled={
+                store.busy ||
+                launcher.running ||
+                checkedOpen.length > agentThreadLimit
+              }
+              onClick={() => {
+                setLaunchFromPopup(false);
+                setLaunchItems(checkedOpen);
+              }}
+            >
+              Run selected in agent
+            </Button>
+          )}
+        </div>
+      )}
       {launcher?.error && (
         <p className="m-0" role="alert">
           {launcher.error}
@@ -413,7 +612,7 @@ export function ThreadsPanel({
           Run up to {agentThreadLimit} threads at a time.
         </p>
       )}
-      {!launchFromPopup && confirmLaunch}
+      {visible && !launchFromPopup && confirmLaunch}
       {placing && (
         <p className="m-0 text-studio-muted" role="status">
           {moving
@@ -437,23 +636,49 @@ export function ThreadsPanel({
           {feedback}
         </p>
       )}
-      {anchor && (!moving || draft) && (
+      {visible && anchor && (!moving || draft) && (
         <ThreadPopup
           key={draft ? "draft" : selected?.id}
           viewport={viewport}
           sidebar={sidebar}
           inspector={inspector}
           point={screenPoint}
-          label={draft && !moving ? "New thread" : "Thread conversation"}
+          title={
+            draft
+              ? moving
+                ? "Move pin"
+                : "New thread"
+              : selectedNumber
+                ? `Thread ${selectedNumber}`
+                : "Thread conversation"
+          }
+          focusComposer={Boolean(draft && !moving)}
+          actions={
+            !draft &&
+            selected &&
+            actionsFor(
+              latest && latest.revision === selected.revision
+                ? latest
+                : selected,
+              true,
+            )
+          }
+          resolved={!draft && selected?.status === "resolved"}
           onClose={() => {
             if (store.busy) return;
-            if (launchFromPopup && launchItems) setLaunchItems(undefined);
-            else if (draft) onCancelDraft();
+            if (draft) onCancelDraft();
             else select();
+          }}
+          onOutsideClick={() => {
+            if (!store.busy) {
+              setPopupFeedback("");
+              setLaunchItems(undefined);
+              onDismiss();
+            }
           }}
         >
           {stale && (
-            <div role="alert">
+            <div className="px-3 pt-2" role="alert">
               {latest
                 ? "This thread changed on disk."
                 : "This thread was removed from disk."}{" "}
@@ -463,12 +688,12 @@ export function ThreadsPanel({
             </div>
           )}
           {store.error && (
-            <p className="m-0" role="alert">
+            <p className="m-0 px-3 pt-2" role="alert">
               {store.error}
             </p>
           )}
           {moving && draft && selected ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2 p-3">
               <strong>New pin · {describe(draft).label}</strong>
               <div className="flex flex-wrap gap-1">
                 <Button
@@ -496,7 +721,7 @@ export function ThreadsPanel({
             </div>
           ) : draft ? (
             <form
-              className="grid gap-2"
+              className="grid gap-2 p-3"
               onSubmit={async (event) => {
                 event.preventDefault();
                 const text = new FormData(event.currentTarget).get("text");
@@ -512,19 +737,23 @@ export function ThreadsPanel({
             >
               <strong>{describe(draft).label}</strong>
               <label className="grid gap-1">
-                Opening comment
+                <span className="sr-only">Opening comment</span>
                 <textarea
-                  autoFocus
                   name="text"
+                  placeholder="Write a comment…"
                   className={textareaClass}
                   maxLength={commentTextLimit}
                   required
                   disabled={store.busy}
                 />
               </label>
-              <div className="flex gap-1">
-                <Button type="submit" disabled={store.busy}>
-                  Start thread
+              <div className="flex justify-end gap-1">
+                <Button
+                  type="submit"
+                  className={composerButtonClass}
+                  disabled={store.busy}
+                >
+                  Post comment
                 </Button>
                 <Button
                   variant="ghost"
@@ -538,70 +767,19 @@ export function ThreadsPanel({
           ) : (
             selected && (
               <>
-                <div className="grid gap-1">
-                  <strong className="wrap-anywhere">
-                    {describe(anchor).label}
-                  </strong>
-                  {describe(anchor).warning && (
-                    <p className="m-0 text-studio-muted">
-                      {describe(anchor).warning}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-1">
-                    <Button
-                      variant="outline"
-                      disabled={!latest}
-                      onClick={() =>
-                        latest && void copy([latest], setPopupFeedback)
-                      }
-                    >
-                      Copy agent brief
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={store.busy || stale}
-                      onClick={async () => {
-                        const result = await store.save({
-                          action: "setStatus",
-                          id: selected.id,
-                          revision: selected.revision,
-                          status:
-                            selected.status === "open" ? "resolved" : "open",
-                        });
-                        if (result) onSaved(result);
-                      }}
-                    >
-                      {selected.status === "open" ? "Resolve" : "Reopen"}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={store.busy || stale}
-                      onClick={onMove}
-                    >
-                      Move pin
-                    </Button>
-                    {latest?.status === "open" &&
-                      launcher?.name &&
-                      !launcher.running && (
-                        <Button
-                          variant="ghost"
-                          disabled={store.busy || stale}
-                          onClick={() => {
-                            setLaunchFromPopup(true);
-                            setLaunchItems([latest]);
-                          }}
-                        >
-                          Run in agent
-                        </Button>
-                      )}
-                  </div>
-                </div>
+                {describe(anchor).warning && (
+                  <p className="m-0 px-3 pt-2 text-studio-muted">
+                    {describe(anchor).warning}
+                  </p>
+                )}
                 {popupFeedback && (
-                  <p className="m-0 text-studio-muted" role="status">
+                  <p className="m-0 px-3 pt-2 text-studio-muted" role="status">
                     {popupFeedback}
                   </p>
                 )}
-                {launchFromPopup && confirmLaunch}
+                {launchFromPopup && confirmLaunch && (
+                  <div className="p-2">{confirmLaunch}</div>
+                )}
                 <ThreadConversation
                   key={selected.id}
                   selected={selected}
@@ -616,57 +794,122 @@ export function ThreadsPanel({
           )}
         </ThreadPopup>
       )}
-      {threads.length ? (
-        <>
-          <h3 className="m-0 text-xs font-semibold">Open ({open.length})</h3>
-          {open.length ? (
-            threadRows(open)
-          ) : (
-            <p className="m-0 text-studio-muted">No open threads.</p>
-          )}
-          <details>
-            <summary className="cursor-pointer text-xs font-semibold">
-              Closed ({threads.length - open.length})
-            </summary>
-            {threadRows(threads.filter(({ status }) => status === "resolved"))}
-          </details>
-        </>
-      ) : store.threads && !placing ? (
-        <p className="m-0 text-studio-muted">No threads on this page.</p>
-      ) : null}
+      <div id="dk-thread-groups" hidden={!visible || !threads.length}>
+        {(
+          [
+            ["open", "Open", open],
+            ["resolved", "Resolved", resolved],
+          ] as const
+        ).map(
+          ([status, label, items]) =>
+            items.length > 0 && (
+              <div
+                key={status}
+                className="mt-[7px] first:mt-0 [&+div]:border-0 [&+div]:border-t [&+div]:border-solid [&+div]:border-studio-border [&+div]:pt-[7px]"
+              >
+                <div className="flex items-center gap-1">
+                  <h3 className="m-0 min-w-0 flex-1 text-[13px] font-normal">
+                    <Button
+                      variant="plain"
+                      className="flex min-h-7 w-full items-center gap-1.5 rounded-[5px] px-[7px] hover:bg-studio-surface [&>svg]:size-[13px] [&>svg]:-rotate-90 [&>svg]:text-studio-muted aria-expanded:[&>svg]:rotate-0"
+                      aria-expanded={expanded[status]}
+                      aria-controls={`dk-thread-group-${status}`}
+                      onClick={() => onToggleSection(status)}
+                    >
+                      <Icon name="chevron" />
+                      {label}
+                      <span className="ms-auto text-studio-muted tabular-nums">
+                        {items.length}
+                      </span>
+                    </Button>
+                  </h3>
+                  {status === "open" && expanded.open && (
+                    <Button
+                      variant="plain"
+                      className="grid size-6 shrink-0 place-items-center rounded-[5px] text-studio-muted hover:bg-studio-surface aria-pressed:bg-studio-accent-surface"
+                      title="Select threads"
+                      aria-label="Select threads"
+                      aria-pressed={selecting}
+                      onClick={() => {
+                        setSelecting(!selecting);
+                        setChecked([]);
+                      }}
+                    >
+                      <Icon name="select" />
+                    </Button>
+                  )}
+                </div>
+                <div
+                  id={`dk-thread-group-${status}`}
+                  hidden={!expanded[status]}
+                  className="mt-[3px]"
+                >
+                  {threadRows(items)}
+                </div>
+              </div>
+            ),
+        )}
+      </div>
+      {store.threads && !threads.length && !store.error && (
+        <Button
+          variant="outline"
+          aria-pressed={placing}
+          className="mx-[7px] min-h-[30px] justify-self-start px-[9px] font-normal"
+          disabled={store.busy}
+          onClick={() => {
+            if (!visible) onToggleVisibility();
+            onPlace();
+          }}
+        >
+          <Icon name="addComment" />
+          {placing ? "Cancel placement" : "Create thread"}
+        </Button>
+      )}
     </section>
   );
 }
 
 const textareaClass =
-  "min-h-16 w-full resize-y rounded border border-solid border-studio-border bg-studio-canvas p-2 text-inherit";
+  "min-h-[52px] w-full resize-y rounded-md border border-solid border-studio-border bg-studio-shell p-2 text-studio-foreground [font:inherit] placeholder:text-studio-muted";
+const composerButtonClass = "min-h-[26px] px-2.5 text-xs";
 
 function ThreadPopup({
   viewport,
   sidebar,
   inspector,
   point,
-  label,
+  title,
+  focusComposer,
+  actions,
+  resolved,
   onClose,
+  onOutsideClick,
   children,
 }: {
   viewport: ElementRef;
   sidebar: ElementRef;
   inspector: ElementRef;
   point?: Point;
-  label: string;
+  title: string;
+  focusComposer: boolean;
+  actions?: ReactNode;
+  resolved: boolean;
   onClose: () => void;
+  onOutsideClick: () => void;
   children: ReactNode;
 }) {
   const popup = useRef<HTMLElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (label !== "Thread conversation") return;
+  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
+  const positioned = style.visibility !== "hidden";
+  useLayoutEffect(() => {
+    const panel = popup.current;
+    if (!positioned || !panel) return;
     const active = document.activeElement;
     previousFocus.current = active instanceof HTMLElement ? active : null;
-    popup.current?.focus({ preventScroll: true });
-  }, [label]);
-  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
+    const composer = focusComposer && panel.querySelector("textarea");
+    (composer || panel).focus({ preventScroll: true });
+  }, [focusComposer, positioned]);
   useLayoutEffect(() => {
     const element = viewport.current;
     const panel = popup.current;
@@ -693,7 +936,7 @@ function ThreadPopup({
         top = 12;
         bottom = clientHeight - 12;
       }
-      const width = Math.max(1, Math.min(420, right - left));
+      const width = Math.max(1, Math.min(288, right - left));
       let maxHeight = Math.max(1, Math.min(520, bottom - top));
       let height = Math.min(panel.offsetHeight, maxHeight);
       const clamp = (value: number, min: number, max: number) =>
@@ -701,26 +944,28 @@ function ThreadPopup({
       let x = left;
       let y = top;
       if (point) {
-        const gap = 22;
-        const abovePin = 40;
+        const rightOfPin = 30;
+        const leftOfPin = 6;
+        const belowPin = 8;
+        const abovePin = 32;
         const sides = [
           {
-            space: right - point.x - gap,
+            space: right - point.x - rightOfPin,
             size: width,
-            x: point.x + gap,
-            y: point.y - height / 2,
+            x: point.x + rightOfPin,
+            y: point.y - 16,
           },
           {
-            space: point.x - left - gap,
+            space: point.x - left - leftOfPin,
             size: width,
-            x: point.x - width - gap,
-            y: point.y - height / 2,
+            x: point.x - width - leftOfPin,
+            y: point.y - 16,
           },
           {
-            space: bottom - point.y - gap,
+            space: bottom - point.y - belowPin,
             size: height,
             x: point.x - width / 2,
-            y: point.y + gap,
+            y: point.y + belowPin,
           },
           {
             space: point.y - top - abovePin,
@@ -730,12 +975,7 @@ function ThreadPopup({
           },
         ];
         const best = sides.reduce((a, b) =>
-          Math.min(b.space / b.size, 1) > Math.min(a.space / a.size, 1) ||
-          (b.space >= b.size &&
-            a.space >= a.size &&
-            b.space - b.size > a.space - a.size)
-            ? b
-            : a,
+          Math.min(b.space / b.size, 1) > Math.min(a.space / a.size, 1) ? b : a,
         );
         x = best.x;
         y = best.y;
@@ -751,7 +991,8 @@ function ThreadPopup({
             maxHeight = Math.min(maxHeight, room);
             height = Math.min(height, maxHeight);
             x = point.x - width / 2;
-            y = below >= above ? point.y + gap : point.y - abovePin - height;
+            y =
+              below >= above ? point.y + belowPin : point.y - abovePin - height;
           }
         }
       }
@@ -778,6 +1019,25 @@ function ThreadPopup({
     return () => observer.disconnect();
   }, [viewport, sidebar, inspector, point?.x, point?.y]);
 
+  useEffect(() => {
+    function dismiss(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Element) || popup.current?.contains(target))
+        return;
+      if (target.closest("[data-thread-trigger], [data-thread-menu]")) return;
+      onOutsideClick();
+    }
+    function dismissKeyboardClick(event: MouseEvent) {
+      if (event.detail === 0) dismiss(event);
+    }
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("click", dismissKeyboardClick, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("click", dismissKeyboardClick, true);
+    };
+  }, [onOutsideClick]);
+
   function close() {
     onClose();
     if (previousFocus.current?.isConnected)
@@ -789,22 +1049,31 @@ function ThreadPopup({
   return createPortal(
     <section
       ref={popup}
-      aria-label={label}
+      aria-label={title}
       tabIndex={-1}
       style={style}
-      className="absolute z-3 flex min-h-0 flex-col gap-2 overflow-auto overscroll-contain rounded-lg border border-solid border-studio-border bg-studio-surface p-3 shadow-[0_8px_24px_#0005] focus:outline-none"
+      className="absolute z-3 flex min-h-0 flex-col overflow-auto overscroll-contain rounded-[10px] border border-solid border-[#494552] bg-studio-popover shadow-[0_12px_32px_#0008] focus:outline-none"
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (
+          event.key === "Escape" &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest("[data-thread-menu]")
+          )
+        ) {
           event.stopPropagation();
           close();
         }
       }}
     >
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="m-0 text-[13px] font-semibold">{label}</h2>
-        <Button variant="plain" aria-label="Close thread" onClick={close}>
-          ×
-        </Button>
+      <header className="flex min-h-[42px] shrink-0 items-center justify-between gap-1.5 border-0 border-b border-solid border-studio-border py-[7px] pr-2.5 pl-[13px]">
+        <h2 className="m-0 text-[13px] font-[650]">{title}</h2>
+        {resolved && (
+          <span className="me-auto text-[11px] text-studio-muted">
+            Resolved
+          </span>
+        )}
+        {actions && <ThreadMenu label="Thread actions">{actions}</ThreadMenu>}
       </header>
       {children}
     </section>,
@@ -866,11 +1135,11 @@ function ThreadConversation({
   return (
     <section
       aria-label="Conversation"
-      className="flex min-h-44 flex-col gap-2 border-0 border-t border-solid border-studio-border pt-2"
+      className={`flex flex-col${comments.length ? " min-h-[170px]" : ""}`}
     >
       <ol
         aria-label="Comments"
-        className="m-0 grid min-h-0 flex-1 list-none content-start gap-2 overflow-auto overscroll-contain p-0"
+        className="m-0 grid min-h-0 max-h-[180px] list-none content-start gap-[13px] overflow-auto overscroll-contain p-[13px] empty:hidden"
       >
         {comments.map((comment) => {
           const label =
@@ -878,136 +1147,145 @@ function ThreadConversation({
           return (
             <li
               key={comment.id}
-              className={
-                comment.author === "agent"
-                  ? "rounded-md bg-studio-accent-surface p-2"
-                  : "rounded-md bg-studio-canvas p-2"
-              }
+              className="grid grid-cols-[26px_minmax(0,1fr)] items-start gap-2"
             >
-              <div className="flex items-center justify-between gap-1">
-                <strong
-                  className={
-                    comment.author === "agent"
-                      ? "text-studio-accent"
-                      : undefined
-                  }
-                >
+              <span
+                aria-hidden="true"
+                className="grid size-[26px] place-items-center rounded-full bg-studio-accent-surface text-[10px] font-[650] text-[#ded4ff]"
+              >
+                {comment.author === "agent" ? "A" : "U"}
+              </span>
+              <div className="relative min-w-0 text-xs">
+                <strong className="block pr-7">
                   {comment.author === "agent" ? "Agent" : "User"}
                 </strong>
-                <div className="flex gap-1">
-                  <Button
-                    variant="ghost"
-                    aria-label={`Edit ${label.toLowerCase()}`}
-                    disabled={busy || stale}
-                    onClick={() => {
-                      setDeleting(undefined);
-                      setEditing({
-                        id: comment.id,
-                        original: comment.text,
-                        text: comment.text,
-                      });
-                    }}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label={`Delete ${label.toLowerCase()}`}
-                    disabled={busy || stale}
-                    onClick={() => {
-                      setEditing(undefined);
-                      setDeleting({ id: comment.id, text: comment.text });
-                    }}
-                  >
-                    Delete
-                  </Button>
+                <div className="absolute -top-1 end-0">
+                  <ThreadMenu label={`${label} actions`}>
+                    <PopoverClose asChild>
+                      <Button
+                        variant="plain"
+                        className={menuItemClass}
+                        aria-label={`Edit ${label.toLowerCase()}`}
+                        disabled={busy || stale}
+                        onClick={() => {
+                          setDeleting(undefined);
+                          setEditing({
+                            id: comment.id,
+                            original: comment.text,
+                            text: comment.text,
+                          });
+                        }}
+                      >
+                        Edit comment
+                      </Button>
+                    </PopoverClose>
+                    <PopoverClose asChild>
+                      <Button
+                        variant="plain"
+                        className={menuItemClass + " text-studio-error"}
+                        aria-label={`Delete ${label.toLowerCase()}`}
+                        disabled={busy || stale}
+                        onClick={() => {
+                          setEditing(undefined);
+                          setDeleting({ id: comment.id, text: comment.text });
+                        }}
+                      >
+                        Delete comment
+                      </Button>
+                    </PopoverClose>
+                  </ThreadMenu>
                 </div>
-              </div>
-              {editing?.id === comment.id ? (
-                <form
-                  className="grid gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (
-                      editing.text.trim() &&
-                      editing.original === comment.text
-                    )
-                      void changeComment(comment.id, editing.text);
-                  }}
-                >
-                  <label className="grid gap-1">
-                    {label}
-                    <textarea
-                      autoFocus
-                      className={textareaClass}
-                      maxLength={commentTextLimit}
-                      value={editing.text}
-                      onChange={(event) =>
-                        setEditing({ ...editing, text: event.target.value })
-                      }
-                    />
-                  </label>
-                  {editing.original !== comment.text && (
-                    <p className="m-0" role="alert">
-                      This comment changed on disk.
-                    </p>
-                  )}
-                  <div className="flex gap-1">
+                {editing?.id === comment.id ? (
+                  <form
+                    className="grid gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (
+                        editing.text.trim() &&
+                        editing.original === comment.text
+                      )
+                        void changeComment(comment.id, editing.text);
+                    }}
+                  >
+                    <label className="grid gap-1">
+                      {label}
+                      <textarea
+                        autoFocus
+                        className={textareaClass}
+                        maxLength={commentTextLimit}
+                        value={editing.text}
+                        onChange={(event) =>
+                          setEditing({ ...editing, text: event.target.value })
+                        }
+                      />
+                    </label>
+                    {editing.original !== comment.text && (
+                      <p className="m-0" role="alert">
+                        This comment changed on disk.
+                      </p>
+                    )}
+                    <div className="flex gap-1">
+                      <Button
+                        type="submit"
+                        disabled={
+                          busy ||
+                          stale ||
+                          editing.original !== comment.text ||
+                          !editing.text.trim() ||
+                          editing.text.trim() === comment.text
+                        }
+                      >
+                        Save changes
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setEditing(undefined)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="mt-[3px] mb-0 leading-[1.45] whitespace-pre-wrap wrap-anywhere text-studio-muted">
+                    {comment.text}
+                  </p>
+                )}
+                {deleting?.id === comment.id && (
+                  <div className="flex flex-wrap items-center gap-1 pt-1">
+                    <span>
+                      {deleting.text === comment.text
+                        ? "Delete this comment?"
+                        : "This comment changed on disk."}
+                    </span>
                     <Button
-                      type="submit"
-                      disabled={
-                        busy ||
-                        stale ||
-                        editing.original !== comment.text ||
-                        !editing.text.trim() ||
-                        editing.text.trim() === comment.text
-                      }
+                      variant="outline"
+                      disabled={busy || stale || deleting.text !== comment.text}
+                      onClick={() => void changeComment(comment.id)}
                     >
-                      Save changes
+                      Delete comment
                     </Button>
                     <Button
                       variant="ghost"
                       disabled={busy}
-                      onClick={() => setEditing(undefined)}
+                      onClick={() => setDeleting(undefined)}
                     >
                       Cancel
                     </Button>
                   </div>
-                </form>
-              ) : (
-                <p className="m-0 whitespace-pre-wrap wrap-anywhere">
-                  {comment.text}
-                </p>
-              )}
-              {deleting?.id === comment.id && (
-                <div className="flex flex-wrap items-center gap-1 pt-1">
-                  <span>
-                    {deleting.text === comment.text
-                      ? "Delete this comment?"
-                      : "This comment changed on disk."}
-                  </span>
-                  <Button
-                    variant="outline"
-                    disabled={busy || stale || deleting.text !== comment.text}
-                    onClick={() => void changeComment(comment.id)}
-                  >
-                    Delete comment
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => setDeleting(undefined)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              )}
+                )}
+              </div>
             </li>
           );
         })}
       </ol>
       <form
-        className="grid shrink-0 gap-2"
+        className={
+          "grid shrink-0 gap-2 px-3 pt-2.5 pb-3" +
+          (comments.length
+            ? " border-0 border-t border-solid border-studio-border"
+            : "")
+        }
         onSubmit={async (event) => {
           event.preventDefault();
           if (
@@ -1019,8 +1297,9 @@ function ThreadConversation({
         }}
       >
         <label className="grid gap-1">
-          Reply
+          <span className="sr-only">Reply</span>
           <textarea
+            placeholder="Write a reply…"
             value={text}
             onChange={(event) => setText(event.target.value)}
             className={textareaClass}
@@ -1031,10 +1310,10 @@ function ThreadConversation({
         </label>
         <Button
           type="submit"
-          className="justify-self-start"
+          className={composerButtonClass + " justify-self-end"}
           disabled={busy || !latest || !text.trim()}
         >
-          Post reply
+          Reply
         </Button>
       </form>
     </section>
@@ -1066,12 +1345,13 @@ export function ThreadPin({
   return (
     <Button
       variant="plain"
-      className="absolute z-1 grid size-6 -translate-x-1/2 translate-y-[-85%] rotate-45 cursor-grab touch-none place-items-center rounded-t-full rounded-bl-full border-2 border-solid border-white bg-studio-primary p-0 text-[10px] font-semibold text-white shadow-md active:cursor-grabbing aria-pressed:outline-2 aria-pressed:outline-studio-accent data-resolved:bg-studio-surface data-resolved:text-studio-muted"
+      className="studio-thread-pin cursor-grab touch-none active:cursor-grabbing aria-pressed:z-2"
       style={{
         left: point.x + (offset?.x ?? 0),
         top: point.y + (offset?.y ?? 0),
         pointerEvents: placing ? "none" : undefined,
       }}
+      data-thread-trigger
       aria-label={`Thread pin ${number}${resolved ? ", resolved" : ""}`}
       aria-pressed={selected}
       data-resolved={resolved || undefined}
@@ -1123,7 +1403,7 @@ export function ThreadPin({
         suppressClick.current = false;
       }}
     >
-      <span className="-rotate-45">{number}</span>
+      {number}
     </Button>
   );
 }
