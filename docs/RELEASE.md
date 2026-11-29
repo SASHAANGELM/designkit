@@ -87,6 +87,8 @@ npm publish --access public --registry "$registry" "$sdk"
 npm view "@sashaangelm/designkit@$sdk_version" version --registry "$registry" --prefer-online
 ```
 
+The registry scans each upload before making the version available. If the exact version is still unavailable after npm accepts the upload, wait and repeat `npm view`. [npm publish-time scanning](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
+
 Once the SDK version is visible, run:
 
 ```sh
