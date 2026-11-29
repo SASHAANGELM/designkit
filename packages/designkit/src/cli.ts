@@ -9,6 +9,7 @@ import { scaffoldProject } from "./scaffold.js";
 import { resolvePreset, validateSelection } from "./selection.js";
 import type { ExportOptions } from "./selection.js";
 import { openBrowser, startStudio } from "./studio-server.js";
+import { watchExports } from "./watch-export.js";
 
 const args = process.argv.slice(2);
 const json =
@@ -35,6 +36,17 @@ function report(
     }
   }
   process.exitCode = code;
+}
+
+function reportRuntimeFailure(command: string, error: unknown) {
+  report(command, {
+    errors: [
+      {
+        code: "RUNTIME_FAILED",
+        message: error instanceof Error ? error.message : String(error),
+      },
+    ],
+  });
 }
 
 const program = new Command();
@@ -190,52 +202,71 @@ program
   .option("--no-transparent", "Composite against white")
   .option("--force", "Render again even when an existing export can be reused")
   .addOption(new Option("--overwrite").hideHelp())
-  .option("--json", "Output a JSON report")
-  .action(async (options: ExportOptions) => {
-    const project = process.cwd();
-    try {
-      validateSelection(options);
-    } catch (error) {
-      report(
-        "export",
-        {
-          errors: [
-            { code: "INVALID_USAGE", message: (error as Error).message },
-          ],
-        },
-        2,
-      );
-      return;
-    }
-    const config = await loadProject(project);
-    try {
-      resolvePreset(options, config.export);
-    } catch (error) {
-      report(
-        "export",
-        {
-          errors: [
-            { code: "INVALID_USAGE", message: (error as Error).message },
-          ],
-        },
-        2,
-      );
-      return;
-    }
-    const result = await exportProject(project, options, undefined, config);
-    if (!json) {
-      for (const file of result.files)
-        console.log(
-          `${file.status === "cached" ? "Cached" : "Rendered"} ${file.path} (${file.width}×${file.height})`,
+  .option("--watch", "Export again when workspace files change")
+  .option("--json", "Output JSON (one report per run in watch mode)")
+  .action(
+    async ({ watch, ...options }: ExportOptions & { watch?: boolean }) => {
+      const project = process.cwd();
+      try {
+        validateSelection(options);
+      } catch (error) {
+        report(
+          "export",
+          {
+            errors: [
+              { code: "INVALID_USAGE", message: (error as Error).message },
+            ],
+          },
+          2,
         );
-      for (const warning of result.warnings ?? []) console.warn(warning);
-    }
-    report("export", result);
-  });
+        return;
+      }
+      const config = await loadProject(project);
+      try {
+        resolvePreset(options, config.export);
+      } catch (error) {
+        report(
+          "export",
+          {
+            errors: [
+              { code: "INVALID_USAGE", message: (error as Error).message },
+            ],
+          },
+          2,
+        );
+        return;
+      }
+      const run = async () => {
+        const result = await exportProject(
+          project,
+          options,
+          undefined,
+          config,
+          !watch,
+        );
+        if (!json) {
+          for (const file of result.files)
+            console.log(
+              `${file.status === "cached" ? "Cached" : "Rendered"} ${file.path} (${file.width}×${file.height})`,
+            );
+          for (const warning of result.warnings ?? []) console.warn(warning);
+        }
+        report("export", result);
+      };
+      if (watch) {
+        console.error("Watching for changes. Press Ctrl+C to stop.");
+        await watchExports(config, () =>
+          run().catch((error) => reportRuntimeFailure("export", error)),
+        );
+      } else {
+        await run();
+      }
+    },
+  );
 
 program
   .command("export-status")
-  .description("Check whether an export's project files have changed")
+  .description("Check whether an image matches the current render inputs")
   .requiredOption(
     "--frame <selector>",
     "A project/page/frame or nested selector",
@@ -283,13 +314,6 @@ try {
       );
     else process.exitCode = 2;
   } else {
-    report(command, {
-      errors: [
-        {
-          code: "RUNTIME_FAILED",
-          message: error instanceof Error ? error.message : String(error),
-        },
-      ],
-    });
+    reportRuntimeFailure(command, error);
   }
 }

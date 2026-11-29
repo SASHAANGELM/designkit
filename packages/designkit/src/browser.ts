@@ -30,9 +30,9 @@ export async function setupBrowser() {
   });
 }
 
-export async function launchBrowser() {
+export async function launchBrowser(handleSIGINT = true) {
   try {
-    return await chromium.launch({ chromiumSandbox: true });
+    return await chromium.launch({ chromiumSandbox: true, handleSIGINT });
   } catch (error) {
     if (String(error).includes("Executable doesn't exist")) {
       throw new Error("Pinned Chromium is missing. Run designkit setup.", {

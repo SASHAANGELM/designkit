@@ -33,7 +33,7 @@ Make social posts, banners, and other graphics with React and CSS, and keep the 
 npm run export -- --frame workspace/main/blank --scale 2
 ```
 
-The blank starter writes `outputs/workspace/main/blank@2x.png` at 2160 × 2160 pixels. If you included samples, try the selector `field-notes/social/launch`.
+The blank starter writes `output/workspace/main/blank@2x.png` at 2160 × 2160 pixels. Starters generated with version 0.2.0 use `outputs/`. If you included samples, try the selector `field-notes/social/launch`.
 
 Run the same export again after editing. Designkit reuses a matching image, or renders a new one if the tracked image is missing or has changed. Use `--force` to render every selected image. Studio uses the same default behavior and reports whether it rendered or reused the image before opening the containing folder. Use `npx designkit export-status --frame workspace/main/blank --json` to check freshness from the terminal without Chromium.
 
@@ -48,7 +48,7 @@ With Studio running, edit `src/designkit.root.tsx` and save to update the previe
 | `src/styles/`            | CSS for your designs                             |
 | `src/assets/`            | Local images and fonts                           |
 | `designkit.config.ts`    | Workspace settings, such as export defaults      |
-| `outputs/`               | Generated image files                            |
+| `output/`                | Generated image files                            |
 
 Run `npm run list` to find frame IDs and `npm run check` to validate your designs. Add `--format jpeg` or `--format webp` to the export command to change the image format.
 
@@ -99,7 +99,7 @@ node ../../packages/designkit/dist/cli.js export --frame field-notes/social/laun
 node ../../packages/designkit/dist/cli.js studio
 ```
 
-The image appears at `examples/basic/outputs/field-notes/social/launch@2x.png`.
+The image appears at `examples/basic/output/field-notes/social/launch@2x.png`.
 
 ### Test local Studio changes
 
@@ -113,6 +113,8 @@ node /path/to/designkit/packages/designkit/dist/cli.js studio
 ```
 
 This workflow requires no npm publish or dependency update in the design repository. After editing Studio itself, rebuild and restart it. Edits to design source still reload in the running Studio. From the Designkit checkout, run `pnpm test tests/studio.test.ts` after building to exercise the UI in Chromium.
+
+The built CLI also supports `export --watch`. It regenerates matching images as you save design changes. Press Ctrl+C to stop.
 
 ## Add Designkit to an existing React project
 

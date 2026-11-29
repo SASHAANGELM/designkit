@@ -69,10 +69,11 @@ async function withRuntime<T>(
   run: (runtime: Runtime) => Promise<T>,
   existing?: Session,
   config?: Runtime["config"],
+  handleSIGINT = true,
 ) {
   const session = existing ?? (await startServer(project, config));
   try {
-    const browser = await launchBrowser();
+    const browser = await launchBrowser(handleSIGINT);
     try {
       return await run({ ...session, browser });
     } finally {
@@ -413,6 +414,7 @@ export async function exportProject(
   options: ExportOptions,
   existing?: Session,
   config = existing?.config,
+  handleSIGINT = true,
 ): Promise<ExportReport> {
   validateSelection(options);
   const settings = config ?? (await loadProject(project));
@@ -544,7 +546,7 @@ export async function exportProject(
 
     if (pending.length) {
       if (runtime) await render(runtime);
-      else await withRuntime(project, render, existing, settings);
+      else await withRuntime(project, render, existing, settings, handleSIGINT);
     }
     report.files = jobs.flatMap((job) => {
       const file = successful.get(
@@ -609,5 +611,6 @@ export async function exportProject(
     },
     existing,
     settings,
+    handleSIGINT,
   );
 }

@@ -3,6 +3,7 @@ import type { ComponentPropsWithoutRef, CSSProperties } from "react";
 import { CatalogContext } from "./catalog.js";
 import { exportPresetSchema, frameSchema } from "./definitions.js";
 import type { ExportPresetInput } from "./definitions.js";
+import type { FrameSource } from "./render-types.js";
 
 export interface FrameProps extends ComponentPropsWithoutRef<"div"> {
   name?: string;
@@ -14,19 +15,21 @@ export interface FrameProps extends ComponentPropsWithoutRef<"div"> {
   exports?: readonly ExportPresetInput[];
 }
 
-export function Frame({
-  id,
-  name,
-  width,
-  height,
-  background,
-  exports: presets,
-  x,
-  y,
-  children,
-  style,
-  ...props
-}: FrameProps) {
+export function Frame(frameProps: FrameProps) {
+  const {
+    id,
+    name,
+    width,
+    height,
+    background,
+    exports: presets,
+    x,
+    y,
+    children,
+    style,
+    __designkitSource: declaration,
+    ...props
+  } = frameProps as FrameProps & { __designkitSource?: FrameSource };
   const runtime = useContext(CatalogContext);
   const artboard = runtime?.scope === "page";
   if (runtime && !artboard && runtime.scope !== "artwork") {
@@ -36,7 +39,11 @@ export function Frame({
     ? frameSchema.parse({ id, name, width, height, x, y, exports: presets })
     : undefined;
   if (metadata && !runtime?.selection) {
-    return <div data-designkit-artboard={JSON.stringify(metadata)} />;
+    return (
+      <div
+        data-designkit-artboard={JSON.stringify({ ...metadata, declaration })}
+      />
+    );
   }
   if (metadata && runtime?.selection?.frame !== metadata.id) return null;
   if (presets?.length && !id) {
@@ -48,6 +55,9 @@ export function Frame({
       data-designkit-root={artboard || undefined}
       data-designkit-frame={id}
       data-designkit-name={name}
+      data-designkit-source={
+        !artboard && id && declaration ? JSON.stringify(declaration) : undefined
+      }
       data-designkit-exports={
         presets &&
         JSON.stringify(

@@ -1,11 +1,18 @@
 import type { ExportPreset } from "./definitions.js";
 
+export interface FrameSource {
+  file: string;
+  line: number;
+  column: number;
+}
+
 export interface FrameInfo {
   id: string;
   name: string;
   width: number;
   height: number;
   exports?: ExportPreset[];
+  declaration?: FrameSource;
 }
 
 export interface NestedInfo extends FrameInfo {

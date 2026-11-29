@@ -1,5 +1,4 @@
 node_modules/
-outputs/
-.designkit-cache/
 output/
+.designkit-cache/
 .DS_Store

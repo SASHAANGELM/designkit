@@ -31,6 +31,8 @@ test("renders local fonts and exports a transparent 1080px frame at 1x and 2x", 
     expect(secondReport.errors).toEqual([]);
     const [first] = firstReport.files;
     const [second] = secondReport.files;
+    expect(first.path).toBe("output/field-notes/social/launch.png");
+    expect(second.path).toBe("output/field-notes/social/launch@2x.png");
     const manifest = JSON.parse(
       await readFile(join(project, ".designkit-cache/exports.json"), "utf8"),
     );

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createServer, normalizePath, searchForWorkspaceRoot } from "vite";
 import type { Plugin, ViteDevServer } from "vite";
 import { exportCacheDirectory } from "./export-metadata.js";
+import { isInside } from "./output.js";
 import { loadProject, projectFile } from "./project.js";
 
 const registryId = "virtual:designkit-registry";
@@ -13,6 +14,9 @@ const renderEntry = normalizePath(
 );
 
 const cssId = "virtual:designkit-css";
+const studioJsx = normalizePath(
+  fileURLToPath(new URL("./studio-jsx.js", import.meta.url)),
+);
 
 export async function startServer(
   project: string,
@@ -23,8 +27,19 @@ export async function startServer(
   const { root, globalCss, entry } = config;
   const registry: Plugin = {
     name: "designkit-registry",
-    resolveId(id) {
+    enforce: "pre",
+    resolveId(id, importer) {
       if (id === registryId || id === cssId) return "\0" + id;
+      if (
+        studio &&
+        id === "react/jsx-dev-runtime" &&
+        importer &&
+        /\.[jt]sx$/.test(importer) &&
+        isInside(root, importer) &&
+        !normalizePath(importer).includes("/node_modules/")
+      ) {
+        return studioJsx;
+      }
     },
     async load(id) {
       if (id === "\0" + cssId) {
@@ -36,9 +51,11 @@ export async function startServer(
       try {
         const path = normalizePath(await projectFile(root, entry));
         return `export const source = ${JSON.stringify(entry)};
+          export const workspaceRoot = ${JSON.stringify(normalizePath(root))};
           export default () => import(${JSON.stringify("/@fs/" + path)});`;
       } catch (error) {
         return `export const source = ${JSON.stringify(entry)};
+          export const workspaceRoot = ${JSON.stringify(normalizePath(root))};
           export default () => { throw new Error(${JSON.stringify(String(error))}); };`;
       }
     },

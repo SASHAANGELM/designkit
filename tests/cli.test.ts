@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   appendFile,
   cp,
@@ -11,7 +12,8 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
@@ -38,6 +40,14 @@ async function invokeWithEnvironment(
   env: NodeJS.ProcessEnv,
   ...args: string[]
 ) {
+  return invokeCli(cli, env, ...args);
+}
+
+async function invokeCli(
+  executable: string,
+  env: NodeJS.ProcessEnv,
+  ...args: string[]
+) {
   const execution = await new Promise<{
     code: number;
     stdout: string;
@@ -45,7 +55,7 @@ async function invokeWithEnvironment(
   }>((resolve, reject) => {
     execFile(
       process.execPath,
-      [cli, ...args, "--json"],
+      [executable, ...args, "--json"],
       { cwd: project, env, timeout: 30_000 },
       (error, stdout, stderr) => {
         if (error && typeof error.code !== "number") {
@@ -295,6 +305,138 @@ test("reuses a full batch without Chromium, then captures only missing, changed 
   expect(await readdir(join(project, "output/field-notes/social"))).toEqual([
     "launch.png",
   ]);
+}, 30_000);
+
+test("invalidates an export after the running renderer changes independently of the workspace", async () => {
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
+  const build = await mkdtemp(join(dirname(dirname(cli)), ".renderer-test-"));
+  try {
+    await cp(dirname(cli), build, { recursive: true });
+    const selector = ["--frame", "field-notes/social/launch"];
+    const local = (...args: string[]) =>
+      invokeCli(join(build, "cli.js"), process.env, ...args);
+    const first = await invoke("export", ...selector);
+    expect(first.report.files[0].status).toBe("rendered");
+    expect((await local("export", ...selector)).report.files[0].status).toBe(
+      "cached",
+    );
+
+    await appendFile(
+      join(build, "render.js"),
+      "\n// A different local build\n",
+    );
+    expect(
+      (await local("export-status", ...selector)).report.exports[0].status,
+    ).toBe("stale");
+    expect((await local("export", ...selector)).report.files[0].status).toBe(
+      "rendered",
+    );
+    expect((await local("export", ...selector)).report.files[0].status).toBe(
+      "cached",
+    );
+  } finally {
+    await rm(build, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("watches exports, ignores generated files, and recovers after a broken save", async () => {
+  const entry = join(project, "designkit.root.tsx");
+  const css = join(project, "artwork.css");
+  const design = `
+    import { Root, Project, Page, Frame } from '@sashaangelm/designkit';
+    import './artwork.css';
+    export default () => <Root><Project id="test" name="Test"><Page id="page" name="Page">
+      <Frame id="art" name="Art" width={20} height={20} className="art" />
+    </Page></Project></Root>;
+  `;
+  await writeFile(entry, design);
+  await writeFile(css, ".art { background: red }");
+  const child = spawn(
+    process.execPath,
+    [cli, "export", "--watch", "--frame", "test/page/art", "--json"],
+    {
+      cwd: project,
+      env: { ...process.env, DEBUG: "pw:browser" },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const reports = createInterface({ input: child.stdout });
+  const lines = reports[Symbol.asyncIterator]();
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const exited = once(child, "exit");
+  const timer = setTimeout(() => child.kill("SIGKILL"), 25_000);
+  async function nextReport() {
+    const result = await lines.next();
+    expect(result.done, stderr).toBe(false);
+    return JSON.parse(result.value);
+  }
+  try {
+    const first = await nextReport();
+    expect(first).toMatchObject({
+      version: 2,
+      command: "export",
+      ok: true,
+      files: [{ status: "rendered" }],
+    });
+    const output = join(project, first.files[0].path);
+    const original = await readFile(output);
+    await writeFile(join(dirname(output), "ignore.txt"), "generated");
+    await writeFile(css, ".art { background: blue }");
+    const updated = await nextReport();
+    expect(updated).toMatchObject({
+      ok: true,
+      files: [{ status: "rendered" }],
+    });
+    expect(await readFile(output)).not.toEqual(original);
+
+    await writeFile(entry, design + "\nexport default <");
+    expect(await nextReport()).toMatchObject({
+      ok: false,
+      errors: expect.any(Array),
+    });
+    await writeFile(entry, design);
+    expect(await nextReport()).toMatchObject({
+      ok: true,
+      files: [{ status: "cached" }],
+    });
+
+    // Node's child.kill emulates SIGINT using termination on Windows.
+    if (process.platform === "win32") {
+      child.kill("SIGINT");
+    } else {
+      const offset = stderr.length;
+      const launched = new Promise<void>((resolve) => {
+        const onData = () => {
+          if (!stderr.slice(offset).includes("<launched>")) return;
+          child.stderr.off("data", onData);
+          resolve();
+        };
+        child.stderr.on("data", onData);
+      });
+      await writeFile(css, ".art { background: green }");
+      await Promise.race([
+        launched,
+        exited.then(() => {
+          throw new Error(stderr);
+        }),
+      ]);
+      child.kill("SIGINT");
+      expect(await nextReport()).toMatchObject({
+        ok: true,
+        files: [{ status: "rendered" }],
+      });
+      expect(await exited).toEqual([0, null]);
+    }
+  } finally {
+    clearTimeout(timer);
+    reports.close();
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill("SIGKILL");
+    await exited;
+  }
 }, 30_000);
 
 test("migrates a recorded legacy export and preserves an untracked image", async () => {

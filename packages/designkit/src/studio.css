@@ -707,10 +707,16 @@ select {
   justify-content: space-between;
   gap: 5px;
 }
+.dk-selector a {
+  min-width: 0;
+  color: inherit;
+  text-underline-offset: 2px;
+}
 .dk-selector-copy {
   display: grid;
   place-items: center;
   width: 24px;
+  flex-shrink: 0;
   height: 24px;
   padding: 0;
   border: 0;

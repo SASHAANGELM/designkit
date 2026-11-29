@@ -33,7 +33,7 @@ npm run check
 npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
-Open `outputs/field-notes/social/launch@2x.png` to inspect the 2160 × 2160 starter export. The parent directory in `$packs` contains the two tarballs and the project.
+Open `output/field-notes/social/launch@2x.png` to inspect the 2160 × 2160 starter export. The parent directory in `$packs` contains the two tarballs and the project.
 
 If the SDK version is already public, run the packed initializer with automatic setup in a fresh directory.
 
@@ -103,4 +103,4 @@ cd my-designs
 npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
-The image is at `outputs/field-notes/social/launch@2x.png`.
+The image is at `output/field-notes/social/launch@2x.png` for releases using the singular default. Version 0.2.0 uses `outputs/`.

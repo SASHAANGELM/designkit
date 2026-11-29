@@ -13,4 +13,4 @@ npm create @sashaangelm/designkit@latest my-designs -- --yes --include-samples
 npm create @sashaangelm/designkit@latest another-project -- --skip-setup
 ```
 
-Design sources live in `src/` and exports go to `outputs/`. Run `npm run studio` to preview as you edit. [Designkit documentation](https://github.com/SASHAANGELM/designkit#readme)
+Design sources live in `src/` and exports go to `output/`. Run `npm run studio` to preview as you edit. [Designkit documentation](https://github.com/SASHAANGELM/designkit#readme)

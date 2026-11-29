@@ -89,7 +89,7 @@ export function presetKey({
   ]);
 }
 
-export async function fileHash(path: string) {
+export async function fileHash(path: string | URL) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("hex");
@@ -98,20 +98,27 @@ export async function fileHash(path: string) {
 const portablePath = (path: string) => path.split(sep).join("/");
 const excluded = new Set([".git", "node_modules", ".DS_Store"]);
 
+// The running CLI can come from a different checkout than the design workspace.
+let rendererFingerprint: Promise<string> | undefined;
+
+async function hashRenderer() {
+  const directory = new URL(".", import.meta.url);
+  const files = (await readdir(directory)).filter((file) =>
+    file.endsWith(".js"),
+  );
+  const hash = createHash("sha256");
+  for (const file of [...files.sort(), "../package.json"]) {
+    hash.update(
+      JSON.stringify([file, await fileHash(new URL(file, directory))]),
+    );
+  }
+  return hash.digest("hex");
+}
+
 export async function projectFingerprint(config: LoadedProject) {
   const { root } = config;
   const output = resolve(root, config.output);
   const hash = createHash("sha256");
-  hash.update(
-    JSON.stringify([
-      config.entry,
-      config.export,
-      process.platform,
-      process.arch,
-      process.versions.node,
-      2,
-    ]),
-  );
   async function scan(directory: string): Promise<void> {
     const entries = await readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -137,6 +144,17 @@ export async function projectFingerprint(config: LoadedProject) {
     }
   }
   try {
+    rendererFingerprint ??= hashRenderer();
+    hash.update(
+      JSON.stringify([
+        config.entry,
+        config.export,
+        process.platform,
+        process.arch,
+        process.versions.node,
+        await rendererFingerprint,
+      ]),
+    );
     await scan(root);
     return hash.digest("hex");
   } catch {

@@ -15,6 +15,7 @@ import type {
   RefObject,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { workspaceRoot } from "virtual:designkit-registry";
 import type { ExportPreset } from "./definitions.js";
 import type { ExportStatus } from "./export-metadata.js";
 import type { ExportReport } from "./exporter.js";
@@ -591,6 +592,18 @@ function Inspector({
   const [result, setResult] = useState<StudioExport>();
   const [freshness, setFreshness] = useState<ExportStatus[] | null>();
   const selected = nested ?? frame;
+  const declaration = selected.declaration;
+  const sourceLocation =
+    declaration &&
+    `${declaration.file}:${declaration.line}:${declaration.column}`;
+  const editorPath =
+    declaration &&
+    `${workspaceRoot}/${declaration.file}`
+      .split("/")
+      .map((part, index) =>
+        index === 0 && /^[a-z]:$/i.test(part) ? part : encodeURIComponent(part),
+      )
+      .join("/");
   const selector = selectors[0];
   const multiple = selectors.length > 1;
   const selectionKey = selectors.join(",");
@@ -700,6 +713,25 @@ function Inspector({
                 />
               </dd>
             </div>
+            {declaration && sourceLocation && editorPath && (
+              <div>
+                <dt>Source</dt>
+                <dd className="dk-selector">
+                  <a
+                    href={`vscode://file/${editorPath.replace(/^\//, "")}:${declaration.line}:${declaration.column}`}
+                    title="Open in VS Code"
+                  >
+                    <code>{sourceLocation}</code>
+                  </a>
+                  <CopyButton
+                    text={sourceLocation}
+                    label="Copy source location"
+                    hint="Copy the project-relative source location"
+                    className="dk-selector-copy"
+                  />
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Presets</dt>
               <dd>
@@ -791,14 +823,14 @@ function Inspector({
               )}
               {freshness === "stale" ? (
                 <span className="dk-export-stale">
-                  Project files changed since export
+                  Render inputs changed since export
                 </span>
               ) : (
                 !result &&
                 freshness && (
                   <span>
                     {freshness === "unchanged"
-                      ? "Project files unchanged since export"
+                      ? "Render inputs unchanged since export"
                       : "Export freshness unknown"}
                   </span>
                 )

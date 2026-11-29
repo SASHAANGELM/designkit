@@ -32,11 +32,11 @@ my-designs/
   AGENTS.md
   README.md
   .gitignore
-  outputs/  # generated, ignored by default
+  output/  # generated, ignored by default
   .designkit-cache/  # export manifest, ignored by default
 ```
 
-The starter config uses `src/designkit.root.tsx` and `outputs/`. Existing workspaces without explicit settings can keep `designkit.root.tsx` and `output/`. Other defaults include optional global CSS, Studio loopback host and auto port, export PNG 1x, quality 95, concurrency 2. Config optional; resolve paths relative to project root. Validate config and prevent output outside project unless explicitly supported later. User can use existing project via init; don't replace existing package.json scripts/files silently.
+The starter config uses `src/designkit.root.tsx`. Both the starter and workspaces without an explicit output setting export to `output/`. Other defaults include optional global CSS, Studio loopback host and auto port, export PNG 1x, quality 95, concurrency 2. Config optional; resolve paths relative to project root. Validate config and prevent output outside project unless explicitly supported later. User can use existing project via init; don't replace existing package.json scripts/files silently.
 
 ## Discovery and runtime
 

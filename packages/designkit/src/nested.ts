@@ -1,5 +1,5 @@
 import { exportPresetSchema, idSchema } from "./definitions.js";
-import type { NestedInfo } from "./render-types.js";
+import type { FrameSource, NestedInfo } from "./render-types.js";
 
 function checkBounds(element: Element, root: Element, bounds: DOMRect) {
   let clipped = false;
@@ -54,6 +54,7 @@ export function inspectNested(root: Element): NestedInfo[] {
       if (ids.has(id)) throw new Error(`Duplicate nested frame ID "${id}"`);
       ids.add(id);
       const presets = element.getAttribute("data-designkit-exports");
+      const source = element.getAttribute("data-designkit-source");
       const bounds = element.getBoundingClientRect();
       return {
         id,
@@ -66,6 +67,7 @@ export function inspectNested(root: Element): NestedInfo[] {
           ? exportPresetSchema.array().parse(JSON.parse(presets))
           : undefined,
         exportError: checkBounds(element, root, bounds),
+        declaration: source ? (JSON.parse(source) as FrameSource) : undefined,
       };
     },
   );

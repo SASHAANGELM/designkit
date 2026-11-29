@@ -20,6 +20,6 @@ npx designkit export --frame field-notes/social/launch --scale 2
 npx designkit studio
 ```
 
-Design sources live in `src/` and exports go in `outputs/`. Repeat an export to reuse an unchanged image, or add `--force` to render it again.
+Design sources live in `src/` and exports go in `output/`. Repeat an export to reuse an unchanged image, or add `--force` to render it again.
 
 The installed runtime works offline with local project assets. Run Designkit in repositories you trust. [Repository README](https://github.com/SASHAANGELM/designkit#readme) · [SDK reference](https://github.com/SASHAANGELM/designkit/blob/HEAD/docs/SDK.md)

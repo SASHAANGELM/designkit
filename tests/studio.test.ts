@@ -193,6 +193,18 @@ test("lays out the Studio workspace and exports from the header", async () => {
       });
       const banner = page.getByText("Banner · 1080 × 450", { exact: true });
       await banner.waitFor();
+      const launchSource = "src/designs/social.design.tsx:41:7";
+      const sourceLink = inspector.getByRole("link", { name: launchSource });
+      await sourceLink.waitFor();
+      expect(await sourceLink.getAttribute("href")).toMatch(
+        /^vscode:\/\/file\/.*\/src\/designs\/social\.design\.tsx:41:7$/,
+      );
+      await inspector
+        .getByRole("button", { name: "Copy source location" })
+        .click();
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("copiedCommand")),
+      ).toBe(launchSource);
 
       const headerBox = (await header.boundingBox())!;
       const navBox = (await navigation.boundingBox())!;
@@ -365,6 +377,9 @@ test("lays out the Studio workspace and exports from the header", async () => {
       await inspector
         .getByText("field-notes/social/launch/badge", { exact: true })
         .waitFor();
+      await inspector
+        .getByRole("link", { name: "src/designs/social.design.tsx:12:9" })
+        .waitFor();
       expect(await badge.getAttribute("aria-current")).toBe("true");
       expect(await artboards.count()).toBe(2);
       await frameList
@@ -528,7 +543,7 @@ test("updates Studio discovery on source edits, additions and deletions", async 
         .getByRole("button", { name: "Page: Social Posts" })
         .waitFor();
       await inspector
-        .getByText("Project files changed since export", { exact: true })
+        .getByText("Render inputs changed since export", { exact: true })
         .waitFor();
       const switchProject = navigation.getByRole("button", {
         name: "Switch project",

@@ -158,9 +158,12 @@ test("creates a self-contained starter project in a new directory", async () => 
       "src/assets/designkit-starter-MIT.txt",
     ]),
   );
-  expect(await readFile(join(project, ".gitignore"), "utf8")).toContain(
-    "outputs/",
+  expect(await readFile(join(project, "designkit.config.ts"), "utf8")).toContain(
+    'output: "output"',
   );
+  expect(
+    (await readFile(join(project, ".gitignore"), "utf8")).split(/\r?\n/),
+  ).toContain("output/");
   const { name, version } = JSON.parse(await readFile(sdkManifest, "utf8"));
   expect(
     JSON.parse(await readFile(join(project, "package.json"), "utf8")),
