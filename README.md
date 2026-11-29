@@ -9,10 +9,10 @@ React · TypeScript · Local-first · MIT License · AI-ready
 ## Start a new design project
 
 ```sh
-npm create @sashaangelm/designkit
+npm create @sashaangelm/designkit@latest
 ```
 
-Choose a folder name, a setup option, and whether to include sample designs. You can also pass the folder name after the command. The recommended setup installs npm dependencies and Chromium, initializes Git, and makes an initial commit when Git has an author name and email configured.
+Choose a folder name, a setup option, and whether to include sample designs. You can also pass the folder name after the command. The recommended setup installs npm dependencies and Chromium, initializes Git, and makes an initial commit when Git has an author name and email configured. Keep `@latest` in the command so npm uses the current initializer. Older cached versions can require a folder argument.
 
 When setup finishes, enter the project folder and start Studio to preview the starter design.
 
