@@ -4,7 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, normalizePath, searchForWorkspaceRoot } from "vite";
 import type { Plugin, ViteDevServer } from "vite";
-import { exportCacheDirectory } from "./export-metadata.js";
+import { annotationDirectories } from "./thread-types.js";
+import { exportCacheDirectories } from "./workspace-metadata.js";
 import { isInside } from "./output.js";
 import { loadProject, projectFile } from "./project.js";
 
@@ -127,12 +128,14 @@ export async function startServer(
         port: studio?.port ?? 0,
         watch: studio
           ? {
-              ignored: [config.output, exportCacheDirectory].flatMap(
-                (directory) => {
-                  const path = normalizePath(resolve(root, directory));
-                  return [path, path + "/**"];
-                },
-              ),
+              ignored: [
+                config.output,
+                ...exportCacheDirectories,
+                ...annotationDirectories,
+              ].flatMap((directory) => {
+                const path = normalizePath(resolve(root, directory));
+                return [path, path + "/**"];
+              }),
             }
           : null,
         ws: studio ? {} : false,

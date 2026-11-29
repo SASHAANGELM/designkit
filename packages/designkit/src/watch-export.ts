@@ -1,6 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 import { watch } from "chokidar";
-import { exportCacheDirectory } from "./export-metadata.js";
+import { annotationDirectories } from "./thread-types.js";
+import { exportCacheDirectories } from "./workspace-metadata.js";
 import { isInside } from "./output.js";
 import type { LoadedProject } from "./project.js";
 
@@ -9,14 +10,20 @@ export async function watchExports(
   run: () => Promise<void>,
 ) {
   const output = resolve(config.root, config.output);
-  const cache = resolve(config.root, exportCacheDirectory);
+  const cache = exportCacheDirectories.map((path) =>
+    resolve(config.root, path),
+  );
+  const annotations = annotationDirectories.map((path) =>
+    resolve(config.root, path),
+  );
   const ignored = new Set([".git", "node_modules", ".DS_Store"]);
   const watcher = watch(config.root, {
     ignoreInitial: true,
     followSymlinks: false,
     ignored: (path) =>
       isInside(output, path) ||
-      isInside(cache, path) ||
+      cache.some((directory) => isInside(directory, path)) ||
+      annotations.some((directory) => isInside(directory, path)) ||
       relative(config.root, path)
         .split(sep)
         .some((part) => ignored.has(part)),

@@ -99,6 +99,8 @@ designkit init
 designkit setup
 designkit doctor --json
 designkit list --json
+designkit threads list --json
+designkit threads reply <thread-id> --body-file <path> --json
 designkit check --json
 designkit studio --no-open
 designkit studio --port 4173
@@ -114,6 +116,7 @@ designkit export --frame field-notes/social/launch --format webp --scale 2 --qua
 - `setup` downloads the Chromium headless shell pinned by the installed Playwright version. Installation can use a cached or mirrored download. Linux may require system libraries for Chromium. [Playwright browser setup](https://playwright.dev/docs/browsers)
 - `doctor` reports the local Node version, platform, architecture, and whether pinned Chromium launches.
 - `list` reports projects, pages, the entry file, artboards, and named nested frames. `check` additionally validates nested export bounds. Both launch headless Chromium to inspect rendered layouts and report definition and render errors.
+- `threads list` reads saved threads, pin coordinates, and replies without launching Chromium. Both open and resolved threads are included. `threads reply` reads up to 1,000 characters from a UTF-8 file and appends a reply labeled **Agent**. It preserves the thread's status.
 - `studio` starts a loopback server and opens the default browser. `--no-open` prints the URL for manual navigation.
 - `export` supports a workspace-wide batch, a project, a page, or repeatable `--frame` selectors. With no selector, it runs the same batch as `--all`. Project, page, and batch exports include artboards and any nested frames with export presets.
 
@@ -146,7 +149,7 @@ Example filenames in a new starter are `output/field-notes/social/launch.png`, `
 npx designkit export-status --frame field-notes/social/launch --json
 ```
 
-The command reads the workspace manifest at `.designkit-cache/exports.json` without launching Chromium. Earlier sidecars are migrated when their images are exported. Studio shows the same information for a selected frame. `stale` means the current render inputs differ from the recorded ones. `unknown` covers untracked files, modified images, and inputs that could not be verified. `unchanged` means the recorded fingerprint and image checksum match.
+The command reads the workspace manifest at `.designkit/cache/exports.json` without launching Chromium. If that file is absent, it reads the former `.designkit-cache/exports.json` location. Run `designkit migrate` to preview copying the old manifest and adding the cache ignore rule, then use `designkit migrate --apply` to apply the changes. Earlier image sidecars are migrated when their images are exported. Studio shows the same information for a selected frame. `stale` means the current render inputs differ from the recorded ones. `unknown` covers untracked files, modified images, and inputs that could not be verified. `unchanged` means the recorded fingerprint and image checksum match.
 
 The fingerprint includes source, CSS, local assets, lockfiles, and the code and package manifest of the running Designkit CLI. It excludes the configured output directory, the cache directory, Git internals, and installed project dependencies. Changes unrelated to a particular frame can mark its image stale. Add exact project-relative files that your designs never read to `cacheIgnore` in `designkit.config.ts`. New starters set `cacheIgnore: ["README.md", "AGENTS.md"]`. By default, existing projects include all other workspace files. Keep every imported asset, stylesheet, and data file in the fingerprint. Time, environment variables, and external inputs are outside this check. Use `--force` when those inputs have changed. Repeating an unchanged export request with a complete cache skips Chromium startup. A new selection may still use Chromium for discovery.
 
@@ -173,6 +176,37 @@ Nested exports crop the artboard screenshot in place. CSS, backgrounds, overlays
 ## Studio
 
 Select a project and page, then an artboard or nested frame. Drag the canvas to pan. Use the zoom buttons, trackpad pinch, or the keyboard. With the canvas focused, arrow keys pan, plus and minus zoom, and zero fits the selection. The inspector shows the selected frame's dimensions, selector, and presets. For JSX frame declarations with source metadata, it also shows the project-relative file, line, and column. Choose **Open in editor** to jump to that location in an installed VS Code. Use **Copy source location** for other editors. Export the selected frame with its presets or use the format and scale controls. Saving imported components or changing the entry refreshes the preview and the list. Source edits happen in your editor.
+
+The canvas toolbar opens **Threads**. Choose **Place pin** and click an artboard, an identified nested frame with supported bounds, or empty space in Page view. Frame pins use frame-relative CSS pixels. Page pins use unscaled canvas coordinates. **Move pin** updates a thread's position and keeps its conversation and status. Threads whose original page is unavailable appear in the panel so they can be reattached on an available page.
+
+Open a thread and choose **Post reply** to add a **User** comment. CLI replies are labeled **Agent**. These labels identify how a reply was posted. The user can resolve or reopen the thread from Studio. The panel refreshes from disk every two seconds and keeps an in-progress reply while other replies come in.
+
+Studio saves each thread under `.designkit/threads/<id>/` with a `thread.json` file and one JSON file per reply in `replies/`. Commit those files to share the conversation through Git. Studio can open an earlier pin from `.designkit/comments/` and copies it into the thread layout on its first edit or reply. The old file is preserved and there is no migration command to run for threads.
+
+### Run threads in a local agent
+
+Create `~/.designkit/agent.json` in your user home directory and restart Studio. Set the absolute path to an executable that knows how to open your installed agent, or set the path to an interpreter and include your launcher script in `args`.
+
+```json
+{
+  "name": "My coding agent",
+  "executable": "/absolute/path/to/agent-launcher",
+  "args": []
+}
+```
+
+Designkit starts the executable in the design workspace with its configured arguments, followed by one argument containing the path to a temporary Markdown brief. The launcher must read the brief before it exits. Designkit removes the file after the launcher exits. The launcher inherits Studio's terminal, if available, and can open an interactive terminal or editor of its own.
+
+For example, this executable shell script works with a local agent CLI that accepts the initial prompt as one positional argument. Replace the executable path with the CLI you use.
+
+```sh
+#!/bin/sh
+set -eu
+brief=$(cat "$1")
+exec /absolute/path/to/interactive-agent "$brief"
+```
+
+Choose **Run in agent** on an open thread, or check several and choose **Run selected in agent**. Review the selection in Studio and select **Start agent**. The installed agent handles its own permissions and approval prompts. **Copy agent brief** and **Copy open threads** provide a clipboard handoff. Each brief includes the pin, the conversation so far, and the CLI command for posting a reply.
 
 ## Migrate from file discovery
 

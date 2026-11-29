@@ -9,6 +9,7 @@ import type {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { workspaceRoot } from "virtual:designkit-registry";
+import type { ThreadAnchor, DesignThread } from "./thread-types.js";
 import type { ExportPreset } from "./definitions.js";
 import type { ExportStatus } from "./export-metadata.js";
 import type { ExportReport } from "./exporter.js";
@@ -18,6 +19,7 @@ import type {
   RenderState,
   RootInfo,
 } from "./render-types.js";
+import { ThreadsPanel, useStudioThreads } from "./studio-threads.js";
 import { Button } from "./studio-ui/button.js";
 import { NativeSelect } from "./studio-ui/native-select.js";
 import {
@@ -890,6 +892,13 @@ function Studio() {
   const [focusRequest, setFocusRequest] = useState<Bounds>();
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [isDragging, setDragging] = useState(false);
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [placingThread, setPlacingThread] = useState(false);
+  const [threadDraft, setThreadDraft] = useState<ThreadAnchor>();
+  const [selectedThread, setSelectedThread] = useState<DesignThread>();
+  const [movingThread, setMovingThread] = useState(false);
+  const threadId = selectedThread?.id;
+  const threadsToggle = useRef<HTMLButtonElement | null>(null);
   const lastFit = useRef<string | undefined>(undefined);
   const drag = useRef<
     (Point & { view: View; frame?: string; moved: boolean }) | null
@@ -937,7 +946,173 @@ function Studio() {
         ? "Fit selected frame"
         : "Fit page";
   const visiblePositions = focused ? (active ? [active] : []) : positions;
+  const threadStore = useStudioThreads(threadsOpen && !overview);
+  const knownPages = new Set(
+    projects.flatMap(({ pages }) =>
+      pages.map(({ projectId, id }) => `${projectId}/${id}`),
+    ),
+  );
+  const pageThreads = !pageKey
+    ? []
+    : (threadStore.threads ?? []).filter(({ anchor }) => {
+        const target = anchor.selector.split("/").slice(0, 2).join("/");
+        return (
+          target === pageKey ||
+          (report?.status === "ready" &&
+            !report.registry?.errors.length &&
+            !knownPages.has(target))
+        );
+      });
   useFrameState(registry, true, setReport);
+
+  function describeThread(anchor: ThreadAnchor, includeNearby = false) {
+    if (anchor.selector.split("/").slice(0, 2).join("/") !== pageKey)
+      return {
+        label: anchor.selector,
+        warning: "The original page is unavailable.",
+      };
+    if (anchor.kind === "page") {
+      const nearby = includeNearby
+        ? positions
+            .map(({ x, y, frame }) => ({
+              name: frame.name,
+              distance: Math.hypot(
+                Math.max(x - anchor.x, 0, anchor.x - x - frame.width),
+                Math.max(y - anchor.y, 0, anchor.y - y - frame.height),
+              ),
+            }))
+            .sort((a, b) => a.distance - b.distance)
+            .slice(0, 3)
+            .map(({ name }) => name)
+            .join(", ")
+        : undefined;
+      return {
+        label: "Page canvas",
+        source: page?.source,
+        nearby,
+        point: focused ? undefined : anchor,
+      };
+    }
+    const [, , root, nestedId] = anchor.selector.split("/");
+    const placement = positions.find(({ frame }) => frame.id === root);
+    if (!placement)
+      return { label: anchor.selector, warning: "Frame is unavailable." };
+    const render = renders[`${pageKey}/${root}`];
+    const nested =
+      nestedId && render?.nested?.find(({ id }) => id === nestedId);
+    if (nestedId && (!nested || nested.exportError))
+      return {
+        label: anchor.selector,
+        warning:
+          !render || render.status === "loading"
+            ? "Waiting for the frame preview."
+            : "Nested frame is unavailable.",
+      };
+    const frame = nested || placement.frame;
+    const bounds = boundsOf(placement, nested || undefined);
+    const point = { x: bounds.x + anchor.x, y: bounds.y + anchor.y };
+    const inFocusedView =
+      !focused ||
+      (placement === active &&
+        (!selectedNested ||
+          (point.x >= placement.x + selectedNested.x &&
+            point.y >= placement.y + selectedNested.y &&
+            point.x <= placement.x + selectedNested.x + selectedNested.width &&
+            point.y <=
+              placement.y + selectedNested.y + selectedNested.height)));
+    const inside = anchor.x <= bounds.width && anchor.y <= bounds.height;
+    const resized =
+      Math.abs(anchor.width - bounds.width) > 0.01 ||
+      Math.abs(anchor.height - bounds.height) > 0.01;
+    const declaration = frame.declaration;
+    return {
+      label: frame.name,
+      source: declaration
+        ? `${declaration.file}:${declaration.line}:${declaration.column}`
+        : page?.source,
+      warning: resized
+        ? "Frame size changed since the pin was placed."
+        : undefined,
+      point: inside && inFocusedView ? point : undefined,
+    };
+  }
+
+  function clearThreadSelection() {
+    cancelThreadPlacement();
+    setSelectedThread(undefined);
+  }
+
+  function cancelThreadPlacement() {
+    setPlacingThread(false);
+    setThreadDraft(undefined);
+    setMovingThread(false);
+  }
+
+  function closeThreads() {
+    setThreadsOpen(false);
+    clearThreadSelection();
+    threadStore.refresh();
+    threadsToggle.current?.focus();
+  }
+
+  function selectThread(thread?: DesignThread) {
+    clearThreadSelection();
+    setSelectedThread(thread);
+  }
+
+  function placeThreadPin(clientX: number, clientY: number) {
+    if (!pageKey || !canvas.current) return;
+    const canvasBox = canvas.current.getBoundingClientRect();
+    const point = {
+      x: (clientX - canvasBox.left - view.x) / view.scale,
+      y: (clientY - canvasBox.top - view.y) / view.scale,
+    };
+    const artboard = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>("[data-artboard]");
+    const placement = visiblePositions.find(
+      ({ frame }) => frame.id === artboard?.dataset.artboard,
+    );
+    const round = (value: number) => Math.round(value * 100) / 100;
+    if (placement && artboard) {
+      const root = `${pageKey}/${placement.frame.id}`;
+      const hit = artboard
+        .querySelector("iframe")
+        ?.contentDocument?.elementsFromPoint(
+          point.x - placement.x,
+          point.y - placement.y,
+        )
+        .map((element) =>
+          element
+            .closest("[data-designkit-frame]")
+            ?.getAttribute("data-designkit-frame"),
+        )
+        .find(Boolean);
+      const nested = renders[root]?.nested?.find(
+        ({ id, exportError }) => id === hit && !exportError,
+      );
+      const bounds = boundsOf(placement, nested);
+      setThreadDraft({
+        kind: "frame",
+        selector: nested ? `${root}/${nested.id}` : root,
+        x: Math.min(bounds.width, Math.max(0, round(point.x - bounds.x))),
+        y: Math.min(bounds.height, Math.max(0, round(point.y - bounds.y))),
+        width: bounds.width,
+        height: bounds.height,
+      });
+    } else if (!focused) {
+      setThreadDraft({
+        kind: "page",
+        selector: pageKey,
+        x: round(point.x),
+        y: round(point.y),
+      });
+    } else {
+      return;
+    }
+    setPlacingThread(false);
+    if (!movingThread) setSelectedThread(undefined);
+  }
 
   const exportLabel = {
     home: "Export all",
@@ -1096,6 +1271,7 @@ function Studio() {
   useEffect(() => {
     const restore = () => {
       stopAnimation();
+      clearThreadSelection();
       setRoute(readLocation());
     };
     window.addEventListener("popstate", restore);
@@ -1115,6 +1291,17 @@ function Studio() {
     }
     if (url.href === location.href) return;
     if (view !== destination) stopAnimation();
+    const nextPage = url.searchParams
+      .get("frame")
+      ?.split("/")
+      .slice(0, 2)
+      .join("/");
+    if (view !== destination || nextPage !== pageKey) {
+      if (movingThread) {
+        setThreadDraft(undefined);
+        setPlacingThread(true);
+      } else clearThreadSelection();
+    }
     if (replace) history.replaceState(null, "", url);
     else history.pushState(null, "", url);
     setRoute(readLocation());
@@ -1198,6 +1385,11 @@ function Studio() {
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return;
+    if (placingThread && event.key === "Escape") {
+      cancelThreadPlacement();
+      event.preventDefault();
+      return;
+    }
     const pan = event.shiftKey ? 110 : 45;
     switch (event.key) {
       case "+":
@@ -1269,11 +1461,15 @@ function Studio() {
       event.button !== 0 ||
       !pageKey ||
       !start ||
-      start.moved ||
-      focused
+      start.moved
     )
       return;
-    selectOnPage(start.frame ? `${pageKey}/${start.frame}` : undefined, event);
+    if (placingThread) placeThreadPin(event.clientX, event.clientY);
+    else if (!focused)
+      selectOnPage(
+        start.frame ? `${pageKey}/${start.frame}` : undefined,
+        event,
+      );
   }
 
   function frameItems(destination: "page" | "frame") {
@@ -1593,11 +1789,13 @@ function Studio() {
             <div
               className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus:outline-none data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"
               data-focused={focused || undefined}
-              style={
-                focused
+              data-placing-thread={placingThread || undefined}
+              style={{
+                cursor: placingThread && !isDragging ? "crosshair" : undefined,
+                backgroundPosition: focused
                   ? undefined
-                  : { backgroundPosition: `${view.x}px ${view.y}px` }
-              }
+                  : `${view.x}px ${view.y}px`,
+              }}
               ref={canvas}
               tabIndex={0}
               role="region"
@@ -1611,6 +1809,8 @@ function Studio() {
               onDoubleClick={(event) => {
                 if (
                   focused ||
+                  placingThread ||
+                  threadDraft ||
                   !pageKey ||
                   event.shiftKey ||
                   event.metaKey ||
@@ -1682,6 +1882,45 @@ function Studio() {
                             : "No designs found"}
                 </div>
               )}
+              {threadsOpen &&
+                pageThreads.map((thread, index) => {
+                  const { point } = describeThread(thread.anchor);
+                  if (!point) return null;
+                  return (
+                    <Button
+                      key={thread.id}
+                      variant={thread.id === threadId ? "default" : "outline"}
+                      className="absolute z-1 size-6 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-md"
+                      style={{
+                        left: view.x + point.x * view.scale,
+                        top: view.y + point.y * view.scale,
+                        pointerEvents: placingThread ? "none" : undefined,
+                      }}
+                      aria-label={`Thread pin ${index + 1}${thread.status === "resolved" ? ", resolved" : ""}`}
+                      aria-pressed={thread.id === threadId}
+                      disabled={threadStore.busy || placingThread}
+                      onClick={() => selectThread(thread)}
+                    >
+                      {index + 1}
+                    </Button>
+                  );
+                })}
+              {threadsOpen &&
+                threadDraft &&
+                (() => {
+                  const { point } = describeThread(threadDraft);
+                  if (!point) return null;
+                  return (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute z-1 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-solid border-white bg-studio-primary shadow-md"
+                      style={{
+                        left: view.x + point.x * view.scale,
+                        top: view.y + point.y * view.scale,
+                      }}
+                    />
+                  );
+                })()}
             </div>
             <div
               className="absolute bottom-3 left-1/2 z-1 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-solid border-studio-border bg-studio-surface px-1.5 py-0.5 max-[660px]:top-3 max-[660px]:bottom-auto"
@@ -1724,7 +1963,45 @@ function Studio() {
               >
                 <Icon name="fit" />
               </Button>
+              <Button
+                ref={threadsToggle}
+                variant="ghost"
+                className="min-h-7 px-2 text-[12px]"
+                aria-expanded={threadsOpen}
+                disabled={!pageKey || threadStore.busy}
+                onClick={() =>
+                  threadsOpen ? closeThreads() : setThreadsOpen(true)
+                }
+              >
+                Threads
+              </Button>
             </div>
+            {threadsOpen && pageKey && (
+              <ThreadsPanel
+                key={pageKey}
+                threads={pageThreads}
+                selected={selectedThread}
+                draft={threadDraft}
+                placing={placingThread}
+                moving={movingThread}
+                store={threadStore}
+                describe={describeThread}
+                onClose={closeThreads}
+                onSelect={selectThread}
+                onPlace={() => {
+                  clearThreadSelection();
+                  setPlacingThread(!placingThread);
+                  if (!placingThread)
+                    canvas.current?.focus({ preventScroll: true });
+                }}
+                onMove={() => {
+                  setMovingThread(true);
+                  setPlacingThread(true);
+                  canvas.current?.focus({ preventScroll: true });
+                }}
+                onCancelDraft={cancelThreadPlacement}
+              />
+            )}
           </>
         )}
         {destination === "page" && page && (

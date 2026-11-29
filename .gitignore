@@ -3,6 +3,7 @@ dist/
 output/
 outputs/
 .designkit-cache/
+.designkit/cache/
 coverage/
 *.tgz
 .DS_Store

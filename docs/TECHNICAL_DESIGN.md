@@ -33,7 +33,9 @@ my-designs/
   README.md
   .gitignore
   output/  # generated, ignored by default
-  .designkit-cache/  # export manifest, ignored by default
+  .designkit/
+    cache/        # export manifest, ignored by default
+    threads/      # Studio threads and replies, tracked in Git
 ```
 
 The starter config uses `src/designkit.root.tsx`. Both the starter and workspaces without an explicit output setting export to `output/`. Other defaults include optional global CSS, Studio loopback host and auto port, export PNG 1x, quality 95, concurrency 2. Config optional; resolve paths relative to project root. Validate config and prevent output outside project unless explicitly supported later. User can use existing project via init; don't replace existing package.json scripts/files silently.

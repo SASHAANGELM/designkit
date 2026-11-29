@@ -1,3 +1,5 @@
+import { execFile as execFileCallback } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   cp,
   mkdir,
@@ -9,6 +11,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { launchBrowser } from "../packages/designkit/dist/browser.js";
 import { exportProject } from "../packages/designkit/dist/exporter.js";
@@ -16,6 +19,7 @@ import { startStudio } from "../packages/designkit/dist/studio-server.js";
 
 const sdk = fileURLToPath(new URL("../packages/designkit", import.meta.url));
 const example = fileURLToPath(new URL("../examples/basic", import.meta.url));
+const execFile = promisify(execFileCallback);
 
 async function withStudio(
   run: (info: {
@@ -23,6 +27,7 @@ async function withStudio(
     origin: string;
     opened: string[];
   }) => Promise<void>,
+  useLauncher = false,
 ) {
   const project = await mkdtemp(join(example, ".studio-test-"));
   try {
@@ -32,6 +37,27 @@ async function withStudio(
     await mkdir(installed, { recursive: true });
     await cp(join(sdk, "package.json"), join(installed, "package.json"));
     await cp(join(sdk, "dist"), join(installed, "dist"), { recursive: true });
+    const settings = join(project, "test-agent.json");
+    if (useLauncher) {
+      const script = join(project, "test-agent.mjs");
+      await writeFile(
+        script,
+        `
+        import { readFile, writeFile } from "node:fs/promises";
+        const briefPath = process.argv[2];
+        const brief = await readFile(briefPath, "utf8");
+        await writeFile("agent-result.json", JSON.stringify({ brief, briefPath, cwd: process.cwd() }));
+      `,
+      );
+      await writeFile(
+        settings,
+        JSON.stringify({
+          name: "Test launcher",
+          executable: process.execPath,
+          args: [script],
+        }),
+      );
+    }
     const opened: string[] = [];
     const { server, origin } = await startStudio(
       project,
@@ -39,6 +65,7 @@ async function withStudio(
       async (folder) => {
         opened.push(folder);
       },
+      settings,
     );
     try {
       await run({ project, origin, opened });
@@ -1000,3 +1027,455 @@ test("centers pages that fit, keeps oversized pages top-left, and copies the fra
     }
   });
 }, 25_000);
+
+test("saves exact frame and page pins and copies an agent brief", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      page.setDefaultTimeout(5000);
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (text: string) =>
+              sessionStorage.setItem("agentBrief", text),
+          },
+        });
+      });
+      await page.goto(origin + "/?view=page&frame=field-notes/social");
+      const artboard = page.locator('[data-artboard="launch"]');
+      const badge = page
+        .frameLocator('iframe[title="Launch post"]')
+        .locator('[data-designkit-frame="badge"]');
+      const panel = page.getByRole("region", { name: "Threads" });
+      const buttons = page.getByLabel("Canvas controls");
+      await artboard.waitFor();
+      await page
+        .getByRole("button", { name: "Field notes badge", exact: true })
+        .waitFor();
+      await buttons.getByRole("button", { name: "Zoom out" }).click();
+      await buttons.getByRole("button", { name: "Threads" }).click();
+      await panel.getByRole("button", { name: "Place pin" }).click();
+      const frameBox = (await artboard.boundingBox())!;
+      const scale = frameBox.width / 1080;
+      const badgeBox = (await badge.boundingBox())!;
+      await page.mouse.click(badgeBox.x + 60 * scale, badgeBox.y + 28 * scale);
+      await panel
+        .getByRole("textbox", { name: /Opening comment/i })
+        .fill("Give the badge more space.");
+      await panel.getByRole("button", { name: "Start thread" }).click();
+      await panel.getByRole("button", { name: "Copy agent brief" }).click();
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("agentBrief")),
+      ).toContain("Frame: field-notes/social/launch/badge");
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("agentBrief")),
+      ).toContain("Give the badge more space.");
+
+      await panel.getByRole("button", { name: "Place pin" }).click();
+      const canvas = page.getByRole("region", {
+        name: "Design canvas",
+        exact: false,
+      });
+      const canvasBox = (await canvas.boundingBox())!;
+      await page.mouse.click(
+        canvasBox.x + canvasBox.width / 2,
+        canvasBox.y + 15,
+      );
+      await panel
+        .getByRole("textbox", { name: /Opening comment/i })
+        .fill("Add a story version here.");
+      await panel.getByRole("button", { name: "Start thread" }).click();
+      await panel
+        .getByRole("button", { name: "Resolve", exact: true })
+        .waitFor();
+
+      const { stdout } = await execFile(
+        process.execPath,
+        [join(sdk, "dist/cli.js"), "threads", "list", "--json"],
+        { cwd: project },
+      );
+      const { threads } = JSON.parse(stdout);
+      const frame = threads.find(
+        (comment: { anchor: { kind: string } }) =>
+          comment.anchor.kind === "frame",
+      );
+      expect(frame.anchor).toMatchObject({
+        selector: "field-notes/social/launch/badge",
+        width: 264,
+        height: 56,
+      });
+      expect(frame.anchor.x).toBeCloseTo(60, 0);
+      expect(frame.anchor.y).toBeCloseTo(28, 0);
+      expect(
+        threads.find(
+          (comment: { anchor: { kind: string } }) =>
+            comment.anchor.kind === "page",
+        ),
+      ).toMatchObject({
+        anchor: {
+          selector: "field-notes/social",
+          x: expect.any(Number),
+          y: expect.any(Number),
+        },
+        text: "Add a story version here.",
+      });
+
+      const pin = page.getByRole("button", {
+        name: "Thread pin 1",
+        exact: true,
+      });
+      const pinBefore = (await pin.boundingBox())!;
+      await canvas.focus();
+      await page.keyboard.press("ArrowLeft");
+      expect((await pin.boundingBox())!.x).toBeCloseTo(pinBefore.x + 45);
+      await page.reload();
+      await buttons.getByRole("button", { name: "Threads" }).click();
+      await panel
+        .getByRole("button", { name: /Give the badge more space/ })
+        .click();
+      await panel.getByRole("button", { name: "Resolve", exact: true }).click();
+      await panel
+        .getByRole("button", { name: "Reopen", exact: true })
+        .waitFor();
+      expect(
+        JSON.parse(
+          await readFile(
+            join(project, ".designkit/threads", frame.id, "thread.json"),
+            "utf8",
+          ),
+        ).status,
+      ).toBe("resolved");
+    } finally {
+      await browser.close();
+    }
+  });
+}, 30_000);
+
+test("comment requests protect writes and leave image exports reusable", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const html = await (await fetch(origin)).text();
+    const token = html.match(
+      /name="designkit-token" content="([a-f0-9]+)"/,
+    )?.[1];
+    const request = (payload: unknown, requestOrigin = origin) =>
+      fetch(origin + "/api/threads", {
+        method: "POST",
+        headers: {
+          origin: requestOrigin,
+          "x-designkit-token": token!,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+    const frame = "field-notes/social/launch";
+    const first = await exportProject(project, { frame: [frame] });
+    expect(first.errors).toEqual([]);
+    expect(first.files[0].status).toBe("rendered");
+    const originalImage = await readFile(join(project, first.files[0].path));
+    const input = {
+      action: "create",
+      anchor: {
+        kind: "frame",
+        selector: frame,
+        x: 20,
+        y: 30,
+        width: 1080,
+        height: 1080,
+      },
+      text: "Adjust spacing",
+    };
+    expect((await fetch(origin + "/api/threads")).status).toBe(405);
+    expect((await request(input, "http://127.0.0.1:9")).status).toBe(403);
+    expect(
+      (
+        await request({
+          ...input,
+          anchor: { ...input.anchor, selector: "../outside" },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await request({ ...input, anchor: { ...input.anchor, x: 1200 } }))
+        .status,
+    ).toBe(400);
+    const created = await request(input);
+    expect(created.status).toBe(201);
+    const { thread } = await created.json();
+    expect(
+      (
+        await request({
+          action: "reply",
+          id: thread.id,
+          text: "Pretend",
+          author: "agent",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await request({ action: "reply", id: thread.id, text: "Follow-up" }))
+        .status,
+    ).toBe(201);
+    const update = {
+      action: "update",
+      id: thread.id,
+      revision: thread.revision,
+      text: "Updated comment",
+      status: "open",
+    };
+    const competing = await Promise.all([request(update), request(update)]);
+    expect(competing.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect((await request(update)).status).toBe(409);
+    const exported = await exportProject(project, { frame: [frame] });
+    expect(exported.errors).toEqual([]);
+    expect(exported.files[0].status).toBe("cached");
+    expect(await readFile(join(project, exported.files[0].path))).toEqual(
+      originalImage,
+    );
+    const forced = await exportProject(project, {
+      frame: [frame],
+      force: true,
+    });
+    expect(forced.errors).toEqual([]);
+    expect(forced.files[0].status).toBe("rendered");
+    expect(await readFile(join(project, forced.files[0].path))).toEqual(
+      originalImage,
+    );
+  });
+}, 30_000);
+
+test("syncs comments from disk, reattaches an orphan, and launches the selected brief", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const html = await (await fetch(origin)).text();
+    const token = html.match(
+      /name="designkit-token" content="([a-f0-9]+)"/,
+    )?.[1];
+    const request = (payload: unknown, requestOrigin = origin) =>
+      fetch(origin + "/api/threads", {
+        method: "POST",
+        headers: {
+          origin: requestOrigin,
+          "x-designkit-token": token!,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      page.setDefaultTimeout(7000);
+      await page.goto(origin + "/?view=page&frame=field-notes/social");
+      await page.locator('[data-artboard="launch"]').waitFor();
+      await page
+        .getByLabel("Canvas controls")
+        .getByRole("button", { name: "Threads" })
+        .click();
+      const panel = page.getByRole("region", { name: "Threads" });
+      await panel.getByText("No threads on this page.").waitFor();
+
+      const create = async (selector: string, text: string) => {
+        const response = await request({
+          action: "create",
+          text,
+          anchor: { kind: "page", selector, x: 10, y: 20 },
+        });
+        expect(response.status).toBe(201);
+        return (await response.json()).thread;
+      };
+      const orphan = await create("retired/page", "Move this old note.");
+      const current = await create(
+        "field-notes/social",
+        "Adjust the story frame.",
+      );
+      const excluded = await create(
+        "field-notes/social",
+        "Leave this separate.",
+      );
+      await panel
+        .getByRole("button", { name: /Adjust the story frame/ })
+        .click();
+      const editor = panel.getByRole("textbox", { name: /Opening comment/i });
+      await editor.fill("A draft still in progress.");
+      const currentFile = join(
+        project,
+        ".designkit/threads",
+        current.id,
+        "thread.json",
+      );
+      await writeFile(
+        currentFile,
+        JSON.stringify({
+          ...JSON.parse(await readFile(currentFile, "utf8")),
+          text: "Updated on disk.",
+          revision: randomUUID(),
+        }),
+      );
+      await panel.getByText("This thread changed on disk.").waitFor();
+      expect(await editor.inputValue()).toBe("A draft still in progress.");
+      expect(
+        await panel.getByRole("button", { name: "Save changes" }).isDisabled(),
+      ).toBe(true);
+      await panel.getByRole("button", { name: "Load latest thread" }).click();
+      expect(await editor.inputValue()).toBe("Updated on disk.");
+
+      const conversation = panel.getByRole("region", { name: "Conversation" });
+      const reply = conversation.getByRole("textbox", { name: "Reply" });
+      await reply.fill("Please keep the existing color.");
+      const replyBody = join(project, ".designkit/threads/agent-reply.txt");
+      await writeFile(
+        replyBody,
+        "Adjusted the layout.\nThe export check passed.",
+      );
+      const { stdout: replyReport } = await execFile(
+        process.execPath,
+        [
+          join(sdk, "dist/cli.js"),
+          "threads",
+          "reply",
+          current.id,
+          "--body-file",
+          replyBody,
+          "--json",
+        ],
+        { cwd: project },
+      );
+      expect(JSON.parse(replyReport)).toMatchObject({
+        threadId: current.id,
+        reply: {
+          author: "agent",
+          text: "Adjusted the layout.\nThe export check passed.",
+        },
+      });
+      const agentReply = conversation
+        .getByRole("listitem")
+        .filter({ hasText: "Adjusted the layout." });
+      await agentReply.getByText("Agent", { exact: true }).waitFor();
+      expect(await reply.inputValue()).toBe("Please keep the existing color.");
+      await conversation.getByRole("button", { name: "Post reply" }).click();
+      const userReply = conversation
+        .getByRole("listitem")
+        .filter({ hasText: "Please keep the existing color." });
+      await userReply.getByText("User", { exact: true }).waitFor();
+      const { threads: savedThreads } = await (
+        await request({ action: "list" })
+      ).json();
+      const discussion = savedThreads.find(
+        ({ id }: { id: string }) => id === current.id,
+      );
+      expect(discussion.status).toBe("open");
+      expect(
+        discussion.replies.map(({ author }: { author: string }) => author),
+      ).toEqual(["agent", "user"]);
+
+      await panel.getByRole("button", { name: /Move this old note/ }).click();
+      await panel.getByText("The original page is unavailable.").waitFor();
+      await panel
+        .getByRole("button", { name: "Move pin", exact: true })
+        .click();
+      const artboard = page.locator('[data-artboard="launch"]');
+      const box = (await artboard.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 3, box.y + box.height / 2);
+      await panel.getByRole("button", { name: "Save pin position" }).click();
+      await expect
+        .poll(async () =>
+          JSON.parse(
+            await readFile(
+              join(project, ".designkit/threads", orphan.id, "thread.json"),
+              "utf8",
+            ),
+          ),
+        )
+        .toMatchObject({
+          id: orphan.id,
+          text: orphan.text,
+          anchor: { kind: "frame", selector: "field-notes/social/launch" },
+        });
+
+      const resultFile = join(project, "agent-result.json");
+      const launchInput = {
+        action: "launch",
+        threads: [
+          {
+            id: current.id,
+            revision: current.revision,
+            conversationRevision: current.conversationRevision,
+          },
+        ],
+      };
+      expect((await request(launchInput, "http://127.0.0.1:9")).status).toBe(
+        403,
+      );
+      expect((await request(launchInput)).status).toBe(409);
+      expect(
+        (
+          await request({
+            action: "launch",
+            threads: [
+              {
+                id: current.id,
+                revision: discussion.revision,
+                conversationRevision: current.conversationRevision,
+              },
+            ],
+          })
+        ).status,
+      ).toBe(409);
+      await expect(readFile(resultFile)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+
+      for (const comment of [orphan, current]) {
+        const label =
+          comment.id === orphan.id ? orphan.text : "Updated on disk.";
+        const row = panel.getByRole("listitem").filter({
+          has: page.getByRole("button", { name: new RegExp(label) }),
+        });
+        await row.getByRole("checkbox").check();
+      }
+      await panel
+        .getByRole("button", { name: "Run selected in agent" })
+        .click();
+      const confirm = panel.getByRole("group", {
+        name: "Confirm agent launch",
+      });
+      await confirm.getByText("Open Test launcher with 2 threads?").waitFor();
+      await expect(readFile(resultFile)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await confirm.getByRole("button", { name: "Start agent" }).click();
+      await panel.getByText("Started Test launcher.").waitFor();
+      await expect
+        .poll(async () => {
+          return readFile(resultFile, "utf8")
+            .then(JSON.parse)
+            .catch(() => undefined);
+        })
+        .toBeDefined();
+      const { brief, briefPath, cwd } = JSON.parse(
+        await readFile(resultFile, "utf8"),
+      );
+      expect(cwd).toBe(await realpath(project));
+      expect(brief).toContain("Frame: field-notes/social/launch");
+      expect(brief).toContain("Move this old note.");
+      expect(brief).toContain("Updated on disk.");
+      expect(brief).toContain("Agent (reply):\nAdjusted the layout.");
+      expect(brief).toContain("User (reply):\nPlease keep the existing color.");
+      expect(brief).toContain(`threads reply ${current.id} --body-file`);
+      expect(brief).not.toContain(excluded.text);
+      await expect
+        .poll(async () =>
+          readFile(briefPath).then(
+            () => "exists",
+            (error) => error.code,
+          ),
+        )
+        .toBe("ENOENT");
+    } finally {
+      await browser.close();
+    }
+  }, true);
+}, 30_000);

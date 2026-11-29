@@ -98,3 +98,26 @@ test.skipIf(process.platform === "win32")(
     expect(await readFile(config, "utf8")).toBe(legacy);
   },
 );
+
+test("previews and copies the former export cache without hiding tracked comments", async () => {
+  const manifest = { version: 2, files: {}, plans: {} };
+  const oldPath = join(root, ".designkit-cache/exports.json");
+  const newPath = join(root, ".designkit/cache/exports.json");
+  const ignore = join(root, ".gitignore");
+  await mkdir(join(root, ".designkit-cache"));
+  await writeFile(oldPath, JSON.stringify(manifest));
+  await writeFile(ignore, "custom/\r\n.designkit-cache/");
+  const plan = await migrateProject(root, false);
+  expect(plan.changes.map(({ id }) => id)).toEqual([
+    "ignore-export-cache",
+    "copy-export-cache",
+  ]);
+  await expect(readFile(newPath)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await migrateProject(root, true)).toEqual({ ...plan, dryRun: false });
+  expect(await readFile(ignore, "utf8")).toBe(
+    "custom/\r\n.designkit-cache/\r\n/.designkit/cache/\r\n",
+  );
+  expect(JSON.parse(await readFile(newPath, "utf8"))).toEqual(manifest);
+  expect(JSON.parse(await readFile(oldPath, "utf8"))).toEqual(manifest);
+  expect((await migrateProject(root, true)).changes).toEqual([]);
+});

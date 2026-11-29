@@ -34,7 +34,7 @@ test("renders local fonts and exports a transparent 1080px frame at 1x and 2x", 
     expect(first.path).toBe("output/field-notes/social/launch.png");
     expect(second.path).toBe("output/field-notes/social/launch@2x.png");
     const manifest = JSON.parse(
-      await readFile(join(project, ".designkit-cache/exports.json"), "utf8"),
+      await readFile(join(project, ".designkit/cache/exports.json"), "utf8"),
     );
     expect(Object.keys(manifest.files).sort()).toEqual(
       [first.path, second.path].sort(),

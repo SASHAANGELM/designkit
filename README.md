@@ -41,6 +41,12 @@ Run the same export again after editing. Designkit reuses a matching image, or r
 
 With Studio running, edit `src/designkit.root.tsx` and save to update the preview. Select a frame and use **Open in editor** in the inspector to jump to its declaration in VS Code.
 
+### Give an agent feedback on a design
+
+Open **Threads** in the Studio canvas toolbar, choose **Place pin**, then click a frame or an empty part of the page. Write an opening comment and start the thread. Use **Copy agent brief** to share the conversation with an agent, or use **Run in agent** after configuring a local launcher. Review the agent's edits and reply in the same thread. Resolve it when you're satisfied. [Local launcher setup](docs/SDK.md#run-threads-in-a-local-agent)
+
+Studio saves threads and replies under `.designkit/threads/` and picks up changes from disk while the panel is open. Commit those files to share the conversation through Git. Use **Move pin** if the frame or page changes. Agents can read the conversation with `npx designkit threads list --json` and post a labeled reply with `npx designkit threads reply <thread-id> --body-file <path>`.
+
 ### Explore the sample projects
 
 The [packed checkout walkthrough](docs/RELEASE.md#try-the-packed-release) creates a project with three demos using `-- --include-samples`. Each has two pages to explore in Studio.

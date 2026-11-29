@@ -7,6 +7,13 @@ import { fileURLToPath } from "node:url";
 import { normalizePath } from "vite";
 import type { Plugin } from "vite";
 import { z } from "zod";
+import { createAgentLauncher } from "./agent-launcher.js";
+import {
+  ThreadConflict,
+  threadRequestSchema,
+  listThreads,
+  saveThread,
+} from "./threads.js";
 import { readExportStatus } from "./export-metadata.js";
 import { exportProject } from "./exporter.js";
 import { outputPath } from "./output.js";
@@ -64,12 +71,12 @@ function reject(
 }
 
 const byteLimit = 8192;
-async function readBody(request: IncomingMessage) {
+async function readBody(request: IncomingMessage, limit: number) {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     length += chunk.length;
-    if (length > byteLimit) {
+    if (length > limit) {
       request.resume();
       return;
     }
@@ -82,8 +89,10 @@ export async function startStudio(
   project: string,
   port?: number,
   openFolder = openExportFolder,
+  agentSettingsPath?: string,
 ) {
   const config = await loadProject(project);
+  const launcher = await createAgentLauncher(config.root, agentSettingsPath);
   const token = randomBytes(32).toString("hex");
   let session: Awaited<ReturnType<typeof startServer>> | undefined = undefined;
   let exporting = false;
@@ -94,7 +103,13 @@ export async function startStudio(
       server.middlewares.use(async (request, response, next) => {
         const path = request.url?.split("?")[0];
         const statusRequest = path === "/api/export-status";
-        if (!statusRequest && path !== "/" && path !== "/api/export")
+        const threadsRequest = path === "/api/threads";
+        if (
+          !threadsRequest &&
+          !statusRequest &&
+          path !== "/" &&
+          path !== "/api/export"
+        )
           return next();
 
         if (!session || request.headers.host !== new URL(session.origin).host) {
@@ -138,7 +153,12 @@ export async function startStudio(
 
         if (request.method !== "POST") {
           response.setHeader("Allow", "POST");
-          reject(response, 405, "METHOD_NOT_ALLOWED", "Use POST for exports.");
+          reject(
+            response,
+            405,
+            "METHOD_NOT_ALLOWED",
+            threadsRequest ? "Use POST for threads." : "Use POST for exports.",
+          );
           return;
         }
         if (
@@ -149,7 +169,9 @@ export async function startStudio(
             response,
             403,
             "FORBIDDEN",
-            "The export request must come from this Studio session.",
+            threadsRequest
+              ? "The thread request must come from this Studio session."
+              : "The export request must come from this Studio session.",
           );
           return;
         }
@@ -166,29 +188,69 @@ export async function startStudio(
           );
           return;
         }
-        if (Number(request.headers["content-length"]) > byteLimit) {
+        const limit = threadsRequest ? 32768 : byteLimit;
+        if (Number(request.headers["content-length"]) > limit) {
           reject(
             response,
             413,
             "REQUEST_TOO_LARGE",
-            "The export request is too large.",
+            threadsRequest
+              ? "The thread request is too large."
+              : "The export request is too large.",
           );
           return;
         }
         let options;
         let reveal: boolean | undefined;
         try {
-          const body = await readBody(request);
+          const body = await readBody(request, limit);
           if (body === undefined) {
             reject(
               response,
               413,
               "REQUEST_TOO_LARGE",
-              "The export request is too large.",
+              threadsRequest
+                ? "The thread request is too large."
+                : "The export request is too large.",
             );
             return;
           }
           const payload: unknown = JSON.parse(body);
+          if (threadsRequest) {
+            const input = threadRequestSchema.parse(payload);
+            try {
+              if (input.action === "list")
+                json(response, 200, {
+                  threads: await listThreads(config.root),
+                  launcher: launcher.status(),
+                });
+              else if (input.action === "launch")
+                json(response, 202, {
+                  launcher: await launcher.launch(input.threads),
+                });
+              else
+                json(
+                  response,
+                  input.action === "create" || input.action === "reply"
+                    ? 201
+                    : 200,
+                  {
+                    thread: await saveThread(config.root, input),
+                  },
+                );
+            } catch (error) {
+              if (error instanceof ThreadConflict)
+                reject(response, 409, "THREAD_CONFLICT", error.message);
+              else
+                reject(
+                  response,
+                  500,
+                  "THREADS_FAILED",
+                  error instanceof Error ? error.message : String(error),
+                );
+            }
+            return;
+          }
           if (statusRequest) {
             const { selector, selectors } = statusInput.parse(payload);
             const frames = selectors ?? (selector ? [selector] : []);

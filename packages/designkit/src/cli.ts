@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { readFile, stat } from "node:fs/promises";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { launchBrowser, setupBrowser } from "./browser.js";
+import { listThreads, replyToThread } from "./threads.js";
 import { readExportStatus } from "./export-metadata.js";
 import { exportProject, inspectProject } from "./exporter.js";
 import { migrateProject } from "./migrations.js";
@@ -59,6 +61,7 @@ function reportRuntimeFailure(command: string, error: unknown) {
 
 const program = new Command();
 let parserError = "";
+
 program
   .name("designkit")
   .description("Render React designs locally")
@@ -69,6 +72,57 @@ program
       parserError += message;
       if (!json) process.stderr.write(message);
     },
+  });
+
+const threads = program
+  .command("threads")
+  .description("Read and reply to design threads");
+threads
+  .command("list")
+  .option("--json", "Output a JSON report")
+  .action(async () => {
+    const { root } = await loadProject(process.cwd());
+    const threads = await listThreads(root);
+    if (!json) {
+      if (!threads.length) console.log("No design threads.");
+      for (const { id, anchor, text, status, replies } of threads) {
+        console.log(
+          `${id} [${status}] ${anchor.selector} (${anchor.x}, ${anchor.y})\n  User: ${text}`,
+        );
+        for (const reply of replies)
+          console.log(
+            `  ${reply.author === "agent" ? "Agent" : "User"}: ${reply.text}`,
+          );
+      }
+    }
+    const result = { threads, errors: [] };
+    report("threads list", result);
+  });
+
+threads
+  .command("reply <thread-id>")
+  .description("Add an agent reply to a thread")
+  .requiredOption("--body-file <path>", "Read reply text from a UTF-8 file")
+  .option("--json", "Output a JSON report")
+  .action(async (id: string, { bodyFile }: { bodyFile: string }) => {
+    const command = "threads reply";
+    try {
+      const { root } = await loadProject(process.cwd());
+      const info = await stat(bodyFile);
+      if (!info.isFile() || info.size > 8192)
+        throw new Error("Use a regular UTF-8 reply file under 8 KB.");
+      const reply = await replyToThread(
+        root,
+        id,
+        await readFile(bodyFile, "utf8"),
+        "agent",
+      );
+      if (!json) console.log(`Posted agent reply to thread ${id}.`);
+      const result = { threadId: id, reply, errors: [] };
+      report(command, result);
+    } catch (error) {
+      reportRuntimeFailure(command, error);
+    }
   });
 
 function numeric(value: string) {

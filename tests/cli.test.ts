@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   stat,
   rm,
   writeFile,
@@ -354,7 +355,7 @@ test("reuses a full batch without Chromium, then captures only missing, changed 
   expect(
     forced.report.files.map((file: { status: string }) => file.status),
   ).toEqual(["rendered", "rendered"]);
-  expect(await readdir(join(project, ".designkit-cache"))).toEqual([
+  expect(await readdir(join(project, ".designkit/cache"))).toEqual([
     "exports.json",
   ]);
   expect(await readdir(join(project, "output/field-notes/social"))).toEqual([
@@ -605,10 +606,25 @@ test("migrates a recorded legacy export and preserves an untracked image", async
   expect(first.code).toBe(0);
   const { path } = first.report.files[0];
   const absolute = join(project, path);
-  const cache = join(project, ".designkit-cache");
+  const cache = join(project, ".designkit/cache");
   const manifest = JSON.parse(
     await readFile(join(cache, "exports.json"), "utf8"),
   );
+  const legacyCache = join(project, ".designkit-cache");
+  await rename(cache, legacyCache);
+  const status = await invoke(
+    "export-status",
+    "--frame",
+    "field-notes/social/launch",
+  );
+  expect(status.report.exports).toMatchObject([{ path, status: "unchanged" }]);
+  expect((await invoke(...args, "--force")).report.files[0].status).toBe(
+    "rendered",
+  );
+  expect(
+    JSON.parse(await readFile(join(legacyCache, "exports.json"), "utf8")),
+  ).toEqual(manifest);
+  await rm(legacyCache, { recursive: true });
   await rm(cache, { recursive: true });
   const untracked = await invoke(...args);
   expect(untracked.code).toBe(1);

@@ -11,17 +11,22 @@ import {
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
+import { annotationDirectories } from "./thread-types.js";
 import { exportPresetSchema } from "./definitions.js";
 import type { ExportPreset } from "./definitions.js";
 import { isInside, outputPath, writeOutput } from "./output.js";
 import type { LoadedProject } from "./project.js";
+import {
+  exportCacheDirectories,
+  exportCacheDirectory,
+  legacyExportCacheDirectory,
+} from "./workspace-metadata.js";
 
 export type ExportStatus = {
   path: string;
   status: "unchanged" | "stale" | "unknown";
 };
 
-export const exportCacheDirectory = ".designkit-cache";
 const manifestPath = exportCacheDirectory + "/exports.json";
 const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const selectorSchema = z
@@ -123,6 +128,11 @@ async function hashRenderer() {
 export async function projectFingerprint(config: LoadedProject) {
   const { root } = config;
   const output = resolve(root, config.output);
+  const metadata = new Set(
+    [...exportCacheDirectories, ...annotationDirectories].map((path) =>
+      join(root, path),
+    ),
+  );
   const ignoredFiles = new Set(
     config.cacheIgnore?.map((path) => resolve(root, path)),
   );
@@ -132,11 +142,7 @@ export async function projectFingerprint(config: LoadedProject) {
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const item of entries) {
       const path = join(directory, item.name);
-      if (
-        path === output ||
-        path === join(root, exportCacheDirectory) ||
-        excluded.has(item.name)
-      )
+      if (path === output || metadata.has(path) || excluded.has(item.name))
         continue;
       if (item.isDirectory()) await scan(path);
       else if (item.isFile()) {
@@ -172,17 +178,27 @@ export async function projectFingerprint(config: LoadedProject) {
   }
 }
 
-async function readManifest(config: LoadedProject): Promise<ExportManifest> {
-  const path = join(config.root, manifestPath);
+export async function readManifestAt(
+  path: string,
+): Promise<ExportManifest | undefined> {
   try {
     if (!(await lstat(path)).isFile() || (await realpath(path)) !== path)
       throw new Error("Unsafe export cache manifest.");
     return manifestSchema.parse(JSON.parse(await readFile(path, "utf8")));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT")
-      return emptyManifest();
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
+}
+
+async function readManifest(config: LoadedProject) {
+  return (
+    (await readManifestAt(join(config.root, manifestPath))) ??
+    (await readManifestAt(
+      join(config.root, legacyExportCacheDirectory, "exports.json"),
+    )) ??
+    emptyManifest()
+  );
 }
 
 export function loadExportManifest(config: LoadedProject) {
