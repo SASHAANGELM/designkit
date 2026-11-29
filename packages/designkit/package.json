@@ -24,7 +24,7 @@
     }
   },
   "scripts": {
-    "build": "tsc && node build-assets.mjs",
+    "build": "tsc && tailwindcss -i ./src/studio.css -o ./dist/studio.css --minify && node build-assets.mjs",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
@@ -32,6 +32,8 @@
     "react-dom": "^19.3.1"
   },
   "dependencies": {
+    "@radix-ui/react-popover": "1.3.1",
+    "@radix-ui/react-tooltip": "1.4.1",
     "chokidar": "5.0.0",
     "commander": "15.1.0",
     "playwright": "1.65.1",
@@ -40,10 +42,12 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5"
   },
   "bin": {
     "designkit": "./dist/cli.js"

@@ -6,18 +6,48 @@ Designkit's original code is MIT licensed. Dependencies, native libraries, the b
 
 These versions match the workspace lockfile. Projects supply React and React DOM as peer dependencies. The workspace and sample use the listed versions.
 
-| Package    | Version | License    | Upstream                                              |
-| ---------- | ------- | ---------- | ----------------------------------------------------- |
-| React      | 19.3.1  | MIT        | [React](https://github.com/facebook/react)            |
-| React DOM  | 19.3.1  | MIT        | [React](https://github.com/facebook/react)            |
-| Chokidar   | 5.0.0   | MIT        | [Chokidar](https://github.com/paulmillr/chokidar)      |
-| Commander  | 15.1.0  | MIT        | [Commander.js](https://github.com/tj/commander.js)    |
-| Playwright | 1.65.1  | Apache-2.0 | [Playwright](https://github.com/microsoft/playwright) |
-| Sharp      | 0.35.5  | Apache-2.0 | [Sharp](https://github.com/lovell/sharp)              |
-| Vite       | 8.4.0   | MIT        | [Vite](https://github.com/vitejs/vite)                |
-| Zod        | 4.6.7   | MIT        | [Zod](https://github.com/colinhacks/zod)              |
+| Package          | Version | License    | Upstream                                                   |
+| ---------------- | ------- | ---------- | ---------------------------------------------------------- |
+| React            | 19.3.1  | MIT        | [React](https://github.com/facebook/react)                 |
+| React DOM        | 19.3.1  | MIT        | [React](https://github.com/facebook/react)                 |
+| Chokidar         | 5.0.0   | MIT        | [Chokidar](https://github.com/paulmillr/chokidar)          |
+| Commander        | 15.1.0  | MIT        | [Commander.js](https://github.com/tj/commander.js)         |
+| Playwright       | 1.65.1  | Apache-2.0 | [Playwright](https://github.com/microsoft/playwright)      |
+| Sharp            | 0.35.5  | Apache-2.0 | [Sharp](https://github.com/lovell/sharp)                   |
+| Vite             | 8.4.0   | MIT        | [Vite](https://github.com/vitejs/vite)                     |
+| Zod              | 4.6.7   | MIT        | [Zod](https://github.com/colinhacks/zod)                   |
+| Radix UI Tooltip | 1.4.1   | MIT        | [Radix Primitives](https://github.com/radix-ui/primitives) |
+| Radix UI Popover | 1.3.1   | MIT        | [Radix Primitives](https://github.com/radix-ui/primitives) |
 
 The workspace and authoring tools also use TypeScript 5.9.3 (Apache-2.0), ESLint 9.39.5, typescript-eslint 8.74.0, Prettier 3.10.1, Vitest 5.1.2, pnpm 12.14.0 and the Node and React type declarations (all MIT except TypeScript).
+
+## Studio styles and components
+
+Studio adapts the Button, Native Select, Popover, and Tooltip components from [shadcn/ui](https://github.com/shadcn-ui/ui). Its compiled stylesheet is generated with [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) and `@tailwindcss/cli` 4.3.5, both MIT-licensed build dependencies.
+
+MIT License
+
+Copyright (c) 2023 shadcn
+
+Copyright (c) Tailwind Labs, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## Installed dependencies and native components
 

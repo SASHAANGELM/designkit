@@ -118,6 +118,8 @@ export async function startServer(
           "react/jsx-runtime",
           "react/jsx-dev-runtime",
           "react-dom/client",
+          // Studio tooltips import React DOM's portal API directly.
+          ...(studio ? ["react-dom"] : []),
         ],
       },
       server: {

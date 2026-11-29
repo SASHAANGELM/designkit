@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   FormEvent,
   KeyboardEvent,
@@ -25,6 +18,21 @@ import type {
   RenderState,
   RootInfo,
 } from "./render-types.js";
+import { Button } from "./studio-ui/button.js";
+import { NativeSelect } from "./studio-ui/native-select.js";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from "./studio-ui/popover.js";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./studio-ui/tooltip.js";
 import "./studio.css";
 
 type Point = { x: number; y: number };
@@ -105,82 +113,74 @@ function NavigationButton({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const group = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const options = useId();
   const label = kind[0].toUpperCase() + kind.slice(1);
 
-  useEffect(() => {
-    if (!open) return;
-    const dismiss = (event: globalThis.PointerEvent) => {
-      if (!group.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [open]);
-
   return (
-    <div
-      className="dk-destination"
-      ref={group}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !open) return;
-        toggle.current?.focus();
-        setOpen(false);
-      }}
-    >
-      <div className="dk-destination-trigger">
-        {kind !== "project" && (
-          <span className="dk-breadcrumb-separator" aria-hidden="true">
-            /
-          </span>
-        )}
-        <button
-          type="button"
-          className="dk-destination-main"
-          aria-label={name ? `${label}: ${name}` : label}
-          aria-current={current ? "page" : undefined}
-          title={name ?? label}
-          disabled={!name}
-          onClick={() => {
-            setOpen(false);
-            onNavigate();
-          }}
-        >
-          <Icon name={kind} />
-          <span>{name ?? label}</span>
-        </button>
-        <button
-          type="button"
-          className="dk-destination-toggle"
-          ref={toggle}
-          aria-label={`Switch ${kind}`}
-          aria-expanded={open}
-          aria-controls={options}
-          disabled={!children}
-          onClick={() => setOpen(!open)}
-        >
-          <Icon name="chevron" />
-        </button>
-      </div>
-      <ul
-        className="dk-nav-list dk-options"
-        id={options}
-        hidden={!open}
-        onClick={(event) => {
-          if (!(event.target as Element).closest("button")) return;
-          toggle.current?.focus();
-          setOpen(false);
-        }}
-      >
-        {open && children}
-      </ul>
-    </div>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <div className="relative min-w-0">
+          {kind !== "project" && (
+            <span
+              data-breadcrumb-separator
+              className="pointer-events-none absolute start-[-8px] top-1/2 -translate-x-1/2 -translate-y-1/2 text-studio-muted"
+              aria-hidden="true"
+            >
+              /
+            </span>
+          )}
+          <Button
+            variant="plain"
+            className="flex min-h-7 w-full items-center gap-[5px] rounded-md pe-6 ps-1.5 hover:enabled:bg-studio-surface aria-[current=page]:bg-studio-accent-surface aria-[current=page]:text-studio-accent [&>svg]:shrink-0"
+            aria-label={name ? `${label}: ${name}` : label}
+            aria-current={current ? "page" : undefined}
+            title={name ?? label}
+            disabled={!name}
+            onClick={() => {
+              setOpen(false);
+              onNavigate();
+            }}
+          >
+            <Icon name={kind} />
+            <span className="truncate">{name ?? label}</span>
+          </Button>
+          <PopoverTrigger asChild>
+            <Button
+              variant="plain"
+              className="absolute inset-y-0.5 end-0.5 flex items-center rounded-sm px-[3px] hover:enabled:bg-studio-surface aria-expanded:bg-studio-accent-surface aria-expanded:text-studio-accent [&>svg]:w-3"
+              aria-label={`Switch ${kind}`}
+              disabled={!children}
+            >
+              <Icon name="chevron" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            sideOffset={5}
+            aria-label={`Switch ${kind}`}
+            className="max-h-[min(50vh,360px)] w-60 max-[660px]:w-[calc(100vw-24px)]"
+          >
+            <ul
+              className={navigationListClass}
+              onClick={(event) => {
+                if ((event.target as Element).closest("button")) setOpen(false);
+              }}
+            >
+              {children}
+            </ul>
+          </PopoverContent>
+        </div>
+      </PopoverAnchor>
+    </Popover>
   );
 }
+
+const navigationListClass = "m-0 list-none space-y-0.5 p-0";
+const navigationButtonClass =
+  "flex min-h-7 w-full items-center gap-2 rounded-md border border-solid border-transparent bg-transparent px-[7px] py-1 text-left hover:bg-studio-surface aria-[current=true]:bg-studio-accent-surface aria-[current=true]:text-[#eee6ff] aria-pressed:bg-studio-accent-surface aria-pressed:text-[#eee6ff] [&>span]:truncate [&>svg]:shrink-0 [&>svg]:text-studio-muted aria-[current=true]:[&>svg]:text-studio-accent aria-pressed:[&>svg]:text-studio-accent";
+const overviewButtonClass =
+  "flex w-full items-start gap-3 rounded-lg border border-solid border-studio-border bg-studio-surface p-3.5 text-left hover:border-studio-accent [&_small]:mt-[5px] [&_small]:block [&_small]:text-studio-muted [&_strong]:wrap-anywhere [&>svg]:shrink-0 [&>svg]:text-studio-accent";
+const toolbarButtonClass =
+  "grid h-[29px] min-w-[30px] place-items-center rounded-sm hover:enabled:bg-studio-border";
 
 function ZoomMenu({
   scale,
@@ -195,75 +195,54 @@ function ZoomMenu({
   onFit: () => void;
   fitLabel: string;
 }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const trigger = useRef<HTMLElement>(null);
-  function close(restoreFocus = false) {
-    if (!menu.current?.open) return;
-    menu.current.open = false;
-    if (restoreFocus) trigger.current?.focus();
-  }
-
-  useEffect(() => {
-    const dismiss = (event: globalThis.PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) close();
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, []);
-
   const percent = Number((scale * 100).toFixed(1));
   return (
-    <details
-      className="dk-zoom"
-      ref={menu}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) close();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") close(true);
-      }}
-    >
-      <summary
-        ref={trigger}
-        aria-label={`Zoom level ${percent}%`}
-        aria-disabled={disabled || undefined}
-        tabIndex={disabled ? -1 : undefined}
-        onClick={(event) => {
-          if (disabled) event.preventDefault();
-        }}
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="plain"
+          className="flex h-[29px] min-w-14 items-center justify-center gap-[3px] rounded-sm px-1.5 text-[12px] tabular-nums hover:enabled:bg-studio-border aria-expanded:bg-studio-border [&>svg]:w-3"
+          aria-label={`Zoom level ${percent}%`}
+          disabled={disabled}
+        >
+          {percent}% <Icon name="chevron" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        sideOffset={11}
+        aria-label="Zoom options"
+        className="max-h-[min(50vh,300px)] min-w-[124px]"
       >
-        {percent}% <Icon name="chevron" />
-      </summary>
-      <ul className="dk-zoom-options dk-nav-list">
-        {[25, 50, 75, 100, 150, 200, 400].map((zoom) => (
-          <li key={zoom}>
-            <button
-              type="button"
-              className="dk-nav-button"
-              aria-pressed={percent === zoom}
-              onClick={() => {
-                onZoom(zoom / 100);
-                close(true);
-              }}
-            >
-              {zoom}%
-            </button>
+        <ul className={navigationListClass}>
+          {[25, 50, 75, 100, 150, 200, 400].map((zoom) => (
+            <li key={zoom}>
+              <PopoverClose asChild>
+                <Button
+                  variant="plain"
+                  className={navigationButtonClass}
+                  aria-pressed={percent === zoom}
+                  onClick={() => onZoom(zoom / 100)}
+                >
+                  {zoom}%
+                </Button>
+              </PopoverClose>
+            </li>
+          ))}
+          <li>
+            <PopoverClose asChild>
+              <Button
+                variant="plain"
+                className={navigationButtonClass}
+                onClick={onFit}
+              >
+                {fitLabel}
+              </Button>
+            </PopoverClose>
           </li>
-        ))}
-        <li>
-          <button
-            type="button"
-            className="dk-nav-button"
-            onClick={() => {
-              onFit();
-              close(true);
-            }}
-          >
-            {fitLabel}
-          </button>
-        </li>
-      </ul>
-    </details>
+        </ul>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -424,7 +403,7 @@ function Preview({
     : undefined;
   return (
     <div
-      className={active ? "dk-artboard is-active" : "dk-artboard"}
+      className="absolute bg-studio-surface outline-solid outline-studio-border [outline-width:var(--artboard-outline)] group-data-focused/canvas:outline-none data-active:outline-studio-accent"
       style={{
         left: x,
         top: y,
@@ -433,19 +412,22 @@ function Preview({
         clipPath,
       }}
       data-artboard={frame.id}
+      data-active={active || undefined}
     >
       {!focused && (
-        <button
-          type="button"
-          className="dk-artboard-label"
+        <Button
+          variant="plain"
+          data-artboard-label
+          className="studio-artboard-label-scale absolute bottom-full truncate pb-2 text-left text-[11px] text-studio-muted hover:text-studio-accent aria-pressed:text-studio-accent"
           aria-pressed={selected}
           onClick={onSelect}
         >
           {frame.name} · {scaledDimensions(frame.width, frame.height)}
-        </button>
+        </Button>
       )}
       <iframe
         ref={ref}
+        className="studio-transparency-grid pointer-events-none block border-0 scheme-light"
         title={frame.name}
         src={path}
         loading={active ? "eager" : "lazy"}
@@ -458,7 +440,7 @@ function Preview({
         selectedNested.map((nested) => (
           <div
             key={nested.id}
-            className="dk-nested-outline"
+            className="pointer-events-none absolute outline-solid outline-studio-accent [outline-width:var(--artboard-outline)]"
             style={{
               left: nested.x,
               top: nested.y,
@@ -468,7 +450,10 @@ function Preview({
           />
         ))}
       {state?.status === "error" && (
-        <div className="dk-preview-error" aria-hidden="true">
+        <div
+          className="pointer-events-none absolute inset-0 grid place-items-center bg-studio-error-surface text-studio-error [&>svg]:h-auto [&>svg]:w-[10%]"
+          aria-hidden="true"
+        >
           <Icon name="warning" />
         </div>
       )}
@@ -524,15 +509,16 @@ function CopyButton({
   text,
   label,
   hint,
-  className,
+  exportAction = false,
 }: {
   text: string;
   label: string;
   hint: string;
-  className: string;
+  exportAction?: boolean;
 }) {
-  const tooltip = useId();
+  const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; message: string }>();
+  const message = feedback?.text === text ? feedback.message : undefined;
 
   async function copy() {
     try {
@@ -541,30 +527,45 @@ function CopyButton({
     } catch {
       setFeedback({ text, message: "Could not copy" });
     }
+    setOpen(true);
   }
 
   return (
-    <div className="dk-copy">
-      <button
-        type="button"
-        className={className}
-        aria-label={label}
-        aria-describedby={tooltip}
-        onClick={copy}
-      >
-        <Icon name="copy" />
-      </button>
-      <span
-        id={tooltip}
-        className="dk-copy-tooltip"
-        role="tooltip"
-        aria-live="polite"
-      >
-        {feedback?.text === text ? feedback.message : hint}
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        <Button
+          variant={exportAction ? "default" : "ghost"}
+          className={
+            exportAction
+              ? "min-h-8 rounded-l-none px-0"
+              : "size-6 rounded-sm p-0"
+          }
+          aria-label={label}
+          onClick={copy}
+        >
+          <Icon name="copy" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="top" align="end">
+        {message ?? hint}
+      </TooltipContent>
+      <span className="sr-only" role="status">
+        {message}
       </span>
-    </div>
+    </Tooltip>
   );
 }
+
+const panelClass =
+  "absolute inset-y-3 z-1 min-w-0 overflow-auto overscroll-contain rounded-[10px] border border-solid border-studio-border bg-studio-panel shadow-[0_6px_20px_#0003] backdrop-blur-[16px] max-[660px]:top-auto max-[660px]:max-h-[42%] max-[660px]:w-[min(44%,224px)]";
+const panelTitleClass = "m-0 pb-[7px] text-[12px] font-[670]";
+const inspectorSectionClass =
+  "border-0 border-b border-solid border-studio-border p-[13px]";
+const inspectorTitleClass = "m-0 wrap-anywhere text-[12px] font-[620]";
+const inspectorPropertyClass = "grid gap-[5px]";
+const selectorClass = "flex items-center justify-between gap-[5px]";
+const diagnosticTextClass =
+  "wrap-anywhere text-[12px] leading-[1.45] whitespace-pre-wrap text-studio-error";
 
 function Inspector({
   panelRef,
@@ -661,38 +662,40 @@ function Inspector({
 
   return (
     <aside
-      className="dk-sidebar dk-inspector"
+      className={panelClass + " right-3 w-[clamp(182px,22vw,264px)]"}
       aria-label="Inspector"
       ref={panelRef}
     >
       {multiple ? (
-        <section className="dk-inspector-section">
-          <h2 className="dk-panel-title">{selectors.length} frames selected</h2>
+        <section className={inspectorSectionClass}>
+          <h2 className={panelTitleClass}>
+            {selectors.length} frames selected
+          </h2>
           {!selectionReady && (
-            <p className="dk-muted">
+            <p className="text-studio-muted">
               Some selected frames are loading or unavailable.
             </p>
           )}
         </section>
       ) : (
-        <section className="dk-inspector-section">
-          <h2 className="dk-panel-title">
+        <section className={inspectorSectionClass}>
+          <h2 className={panelTitleClass}>
             {nested ? "Nested frame" : "Frame"}
           </h2>
-          <h3>{selected.name}</h3>
+          <h3 className={inspectorTitleClass}>{selected.name}</h3>
           {onOpenFrame && (
-            <button
-              className="dk-open-frame"
-              type="button"
+            <Button
+              variant="outline"
+              className="mt-2 px-2 py-1"
               onClick={onOpenFrame}
             >
               Open frame
-            </button>
+            </Button>
           )}
-          <dl className="dk-properties">
-            <div>
+          <dl className="mt-3 mb-0 grid gap-3 text-[11px] [&_code]:font-studio-mono [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:tabular-nums [&_dt]:text-studio-muted">
+            <div className={inspectorPropertyClass}>
               <dt>Dimensions</dt>
-              <dd className="dk-dimensions">
+              <dd className="grid grid-cols-2 gap-[5px] [&>span]:rounded-sm [&>span]:bg-studio-surface [&>span]:px-[7px] [&>span]:py-1.5 [&_abbr]:no-underline">
                 <span>
                   <abbr title="Width">W</abbr> {selected.width}
                 </span>
@@ -701,33 +704,31 @@ function Inspector({
                 </span>
               </dd>
             </div>
-            <div>
+            <div className={inspectorPropertyClass}>
               <dt>Selector</dt>
-              <dd className="dk-selector">
+              <dd className={selectorClass}>
                 <code>{selector}</code>
                 <CopyButton
                   text={selector}
                   label="Copy frame selector"
                   hint="Copy the frame selector"
-                  className="dk-selector-copy"
                 />
               </dd>
             </div>
             {declaration && sourceLocation && editorPath && (
-              <div>
+              <div className={inspectorPropertyClass}>
                 <dt>Source</dt>
-                <dd className="dk-source">
-                  <div className="dk-selector">
+                <dd className="grid gap-1.5">
+                  <div className={selectorClass}>
                     <code>{sourceLocation}</code>
                     <CopyButton
                       text={sourceLocation}
                       label="Copy source location"
                       hint="Copy the project-relative source location"
-                      className="dk-selector-copy"
                     />
                   </div>
                   <a
-                    className="dk-open-editor"
+                    className="justify-self-start rounded-sm border border-solid border-studio-border px-[7px] py-1 text-inherit no-underline hover:bg-studio-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-studio-accent"
                     href={`vscode://file/${editorPath.replace(/^\//, "")}:${declaration.line}:${declaration.column}`}
                     title="Open in VS Code"
                   >
@@ -736,7 +737,7 @@ function Inspector({
                 </dd>
               </div>
             )}
-            <div>
+            <div className={inspectorPropertyClass}>
               <dt>Presets</dt>
               <dd>
                 {selected.exports?.length
@@ -751,25 +752,21 @@ function Inspector({
             </div>
           </dl>
           {error && (
-            <p className="dk-error" role="alert">
+            <p className={diagnosticTextClass} role="alert">
               {error}
             </p>
           )}
           {state?.status !== "ready" && !error && (
-            <p className="dk-muted">Loading frame…</p>
+            <p className="text-studio-muted">Loading frame…</p>
           )}
         </section>
       )}
-      <form
-        id="dk-export"
-        className="dk-inspector-section dk-export"
-        onSubmit={submit}
-      >
-        <h3>Export</h3>
-        <div className="dk-export-settings">
+      <form id="dk-export" className={inspectorSectionClass} onSubmit={submit}>
+        <h3 className={inspectorTitleClass}>Export</h3>
+        <div className="my-3 grid grid-cols-[1.1fr_1fr] gap-2 text-[11px] text-studio-muted max-[660px]:grid-cols-2 [&>label]:grid [&>label]:gap-[5px]">
           <label>
             Format
-            <select
+            <NativeSelect
               value={format}
               onChange={(event) => {
                 const value = event.target.value;
@@ -786,11 +783,11 @@ function Inspector({
               <option value="png">PNG</option>
               <option value="jpeg">JPEG</option>
               <option value="webp">WebP</option>
-            </select>
+            </NativeSelect>
           </label>
           <label>
             Scale
-            <select
+            <NativeSelect
               disabled={!format}
               value={scale}
               onChange={(event) => setScale(event.target.value)}
@@ -799,25 +796,37 @@ function Inspector({
               <option value="2">2×</option>
               <option value="3">3×</option>
               <option value="4">4×</option>
-            </select>
+            </NativeSelect>
           </label>
         </div>
-        <div className="dk-export-actions">
-          <button className="dk-export-button" disabled={!canExport}>
+        <div className="grid grid-cols-[minmax(0,1fr)_32px] gap-0.5">
+          <Button
+            type="submit"
+            className="min-h-8 rounded-r-none"
+            disabled={!canExport}
+          >
             <Icon name="export" />
             {exporting ? "Exporting…" : "Export selected"}
-          </button>
+          </Button>
           <CopyButton
             text={command}
             label="Copy CLI command"
             hint="Copy the CLI command for this export"
-            className="dk-export-button"
+            exportAction
           />
         </div>
-        <div className="dk-export-result" role="status">
+        <div role="status">
           {[...outputs].map(([path, { freshness, result }]) => (
-            <div key={path} className="dk-export-output">
-              <code title={path}>{path}</code>
+            <div
+              key={path}
+              className="mt-2.5 grid min-w-0 gap-[3px] text-[11px] text-studio-muted"
+            >
+              <code
+                className="truncate font-studio-mono text-studio-accent"
+                title={path}
+              >
+                {path}
+              </code>
               {result && (
                 <span>
                   {result === "cached"
@@ -826,7 +835,7 @@ function Inspector({
                 </span>
               )}
               {freshness === "stale" ? (
-                <span className="dk-export-stale">
+                <span className="text-studio-stale">
                   Render inputs changed since export
                 </span>
               ) : (
@@ -842,15 +851,15 @@ function Inspector({
             </div>
           ))}
           {result?.errors.map((message, i) => (
-            <p className="dk-error" key={i}>
+            <p className={diagnosticTextClass} key={i}>
               {message}
             </p>
           ))}
           {freshness === null && (
-            <p className="dk-muted">Export freshness unavailable.</p>
+            <p className="text-studio-muted">Export freshness unavailable.</p>
           )}
           {freshness?.length === 0 && !outputs.size && (
-            <p className="dk-muted">No exports yet.</p>
+            <p className="text-studio-muted">No exports yet.</p>
           )}
         </div>
       </form>
@@ -1286,8 +1295,9 @@ function Studio() {
       const state = renders[key];
       return (
         <li key={key}>
-          <button
-            className="dk-nav-button"
+          <Button
+            variant="plain"
+            className={navigationButtonClass}
             aria-current={key === frameKey ? "true" : undefined}
             aria-pressed={
               destination === "page" ? selectedKeys.includes(key) : undefined
@@ -1297,15 +1307,21 @@ function Studio() {
           >
             <Icon name={state?.status === "error" ? "warning" : "frame"} />
             <span>{frame.name}</span>
-          </button>
+          </Button>
           {!!state?.nested?.length && (
-            <ul className="dk-nav-list dk-nested-list">
+            <ul
+              className={
+                navigationListClass +
+                " mt-1 mb-1.5 ml-4 border-0 border-l border-solid border-studio-border pl-[7px] text-[12px] [&_svg]:size-3"
+              }
+            >
               {state.nested.map((nested) => {
                 const nestedKey = `${key}/${nested.id}`;
                 return (
                   <li key={nested.id}>
-                    <button
-                      className="dk-nav-button"
+                    <Button
+                      variant="plain"
+                      className={navigationButtonClass}
                       aria-current={nestedKey === frameKey ? "true" : undefined}
                       aria-pressed={
                         destination === "page"
@@ -1317,7 +1333,7 @@ function Studio() {
                     >
                       <Icon name="frame" />
                       <span>{nested.name}</span>
-                    </button>
+                    </Button>
                   </li>
                 );
               })}
@@ -1329,24 +1345,37 @@ function Studio() {
   }
 
   return (
-    <div className="dk-shell">
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)] text-[13px] max-[660px]:grid-rows-[auto_minmax(0,1fr)]">
       <iframe ref={registry} src="/registry" title="Design registry" hidden />
-      <header className="dk-topbar">
-        <button
-          type="button"
-          className="dk-wordmark"
+      <header className="relative z-2 col-span-full flex min-w-0 items-center gap-2.5 px-3 whitespace-nowrap max-[660px]:grid max-[660px]:grid-cols-[minmax(0,1fr)_auto] max-[660px]:gap-1.5 max-[660px]:py-2">
+        <Button
+          variant="plain"
+          className="inline-flex w-max items-center gap-[0.18em] rounded-[5px] font-studio-wordmark text-[17px] leading-none whitespace-nowrap hover:text-studio-accent"
           aria-current={home ? "page" : undefined}
           aria-label="Designkit Studio"
           onClick={() => navigate("home", "")}
         >
-          <span aria-hidden="true" className="dk-logo">
-            <i />
+          <span
+            aria-hidden="true"
+            className="relative me-[0.22em] grid size-[1.45em] shrink-0 place-items-center rounded-[0.31em] bg-[#6548df] text-[#ded4ff] after:studio-wordmark-spark after:absolute after:top-[0.26em] after:right-[0.25em] after:size-[0.42em] after:bg-current"
+          >
+            <span className="relative size-[1.15em] text-[0.72em] before:studio-wordmark-pointer before:absolute before:top-[0.2em] before:left-[0.08em] before:h-[0.92em] before:w-[0.82em] before:bg-current" />
           </span>
-          <span className="dk-brand-name">designkit</span>{" "}
-          <span className="dk-brand-edition">studio</span>
-        </button>
+          <span data-brand-name className="font-bold tracking-[-0.055em]">
+            designkit
+          </span>{" "}
+          <span
+            data-brand-edition
+            className="text-[0.85em] font-light tracking-[-0.045em] text-studio-muted"
+          >
+            studio
+          </span>
+        </Button>
         {!home && (
-          <nav className="dk-navigation" aria-label="Design navigation">
+          <nav
+            className="ms-3 flex min-w-0 gap-4 max-[660px]:col-span-full max-[660px]:row-start-2 max-[660px]:ms-0 max-[660px]:grid max-[660px]:auto-cols-fr max-[660px]:grid-flow-col"
+            aria-label="Design navigation"
+          >
             <NavigationButton
               kind="project"
               name={project?.name}
@@ -1356,8 +1385,9 @@ function Studio() {
               {projects.length
                 ? projects.map((item) => (
                     <li key={item.id}>
-                      <button
-                        className="dk-nav-button"
+                      <Button
+                        variant="plain"
+                        className={navigationButtonClass}
                         aria-current={
                           item.id === project?.id ? "true" : undefined
                         }
@@ -1370,7 +1400,7 @@ function Studio() {
                       >
                         <Icon name="project" />
                         <span>{item.name}</span>
-                      </button>
+                      </Button>
                     </li>
                   ))
                 : undefined}
@@ -1392,8 +1422,9 @@ function Studio() {
                 {pages.length
                   ? pages.map((item) => (
                       <li key={item.id}>
-                        <button
-                          className="dk-nav-button"
+                        <Button
+                          variant="plain"
+                          className={navigationButtonClass}
                           aria-current={
                             item.id === page?.id ? "true" : undefined
                           }
@@ -1408,7 +1439,7 @@ function Studio() {
                         >
                           <Icon name="page" />
                           <span>{item.name}</span>
-                        </button>
+                        </Button>
                       </li>
                     ))
                   : undefined}
@@ -1428,24 +1459,24 @@ function Studio() {
             )}
           </nav>
         )}
-        <button
-          className="dk-header-export dk-export-button"
-          type="button"
+        <Button
+          className="ms-auto min-h-[26px] px-[9px] text-[12px] max-[660px]:col-start-2 max-[660px]:row-start-1"
           title={`${exportName ? `Export ${exportName}` : exportLabel} using configured presets`}
           disabled={!exportScope || exporting}
           onClick={exportFromHeader}
         >
           {exporting ? "Exporting…" : exportLabel}
-        </button>
+        </Button>
         {headerResult && (
-          <div className="dk-header-export-result">
-            <button
-              type="button"
+          <div className="absolute top-[calc(100%+8px)] right-3 max-h-[45vh] w-[min(300px,calc(100vw-24px))] overflow-auto rounded-lg border border-solid border-studio-border bg-studio-surface py-3 pr-8 pl-3 whitespace-normal shadow-[0_8px_20px_#0004] [&_p]:mt-1.5 [&_p]:mb-0">
+            <Button
+              variant="plain"
+              className="absolute top-1.5 right-1.5 rounded-sm px-1.5 py-0.5 hover:bg-studio-border"
               aria-label="Dismiss export result"
               onClick={() => setHeaderResult(undefined)}
             >
               ×
-            </button>
+            </Button>
             <div role="status">
               <strong>{headerResult.label}</strong>
               <p>
@@ -1463,7 +1494,7 @@ function Studio() {
                 reused
               </p>
               {headerResult.result.errors.map((error, i) => (
-                <p className="dk-error" key={i}>
+                <p className={diagnosticTextClass} key={i}>
                   {error}
                 </p>
               ))}
@@ -1471,17 +1502,30 @@ function Studio() {
           </div>
         )}
       </header>
-      <main className={overview ? "dk-workspace dk-overview" : "dk-workspace"}>
+      <main
+        className={
+          overview
+            ? "relative z-0 col-span-full min-h-0 min-w-0 overflow-auto border-0 border-t border-solid border-studio-border bg-studio-canvas p-[clamp(16px,4vw,44px)]"
+            : "relative z-0 min-h-0 min-w-0"
+        }
+      >
         {report?.registry?.errors.length || report?.error ? (
-          <div className="dk-diagnostics">
+          <div
+            className={
+              "z-2 max-h-[35%] overflow-auto rounded-md border border-solid border-studio-border bg-studio-error-surface px-3" +
+              (overview ? "" : " absolute inset-x-3 top-3")
+            }
+          >
             {report.registry?.errors.map((error, i) => (
-              <p key={i} className="dk-error" role="alert">
-                {error.source && <strong>{error.source}</strong>}
+              <p key={i} className={diagnosticTextClass} role="alert">
+                {error.source && (
+                  <strong className="mb-1 block">{error.source}</strong>
+                )}
                 {error.message}
               </p>
             ))}
             {report.error && (
-              <p className="dk-error" role="alert">
+              <p className={diagnosticTextClass} role="alert">
                 {report.error}
               </p>
             )}
@@ -1489,14 +1533,17 @@ function Studio() {
         ) : null}
         {overview ? (
           <>
-            <h1>{home ? "Projects" : (project?.name ?? "Project")}</h1>
+            <h1 className="mt-0 mb-5 text-[22px]">
+              {home ? "Projects" : (project?.name ?? "Project")}
+            </h1>
             {(home ? projects : pages).length ? (
-              <ul className="dk-overview-list">
+              <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] gap-3 p-0">
                 {home
                   ? projects.map((item) => (
                       <li key={item.id}>
-                        <button
-                          type="button"
+                        <Button
+                          variant="plain"
+                          className={overviewButtonClass}
                           onClick={() => navigate("project", item.id)}
                         >
                           <Icon name="project" />
@@ -1507,13 +1554,14 @@ function Studio() {
                               {item.pages.length === 1 ? "page" : "pages"}
                             </small>
                           </span>
-                        </button>
+                        </Button>
                       </li>
                     ))
                   : pages.map((item) => (
                       <li key={item.id}>
-                        <button
-                          type="button"
+                        <Button
+                          variant="plain"
+                          className={overviewButtonClass}
                           onClick={() =>
                             navigate("page", `${item.projectId}/${item.id}`)
                           }
@@ -1526,12 +1574,12 @@ function Studio() {
                               {item.frames.length === 1 ? "frame" : "frames"}
                             </small>
                           </span>
-                        </button>
+                        </Button>
                       </li>
                     ))}
               </ul>
             ) : (
-              <p className="dk-muted">
+              <p className="text-studio-muted">
                 {!report
                   ? "Loading designs…"
                   : home
@@ -1543,7 +1591,7 @@ function Studio() {
         ) : (
           <>
             <div
-              className="dk-canvas"
+              className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus:outline-none data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"
               data-focused={focused || undefined}
               style={
                 focused
@@ -1577,7 +1625,8 @@ function Studio() {
             >
               {page && visiblePositions.length ? (
                 <div
-                  className="dk-world"
+                  data-canvas-world
+                  className="absolute top-0 left-0 size-px origin-top-left"
                   style={
                     {
                       transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
@@ -1619,7 +1668,7 @@ function Studio() {
                   })}
                 </div>
               ) : (
-                <div className="dk-canvas-empty">
+                <div className="grid h-full place-items-center text-studio-muted">
                   {!report
                     ? "Loading designs…"
                     : report.status === "error"
@@ -1634,16 +1683,20 @@ function Studio() {
                 </div>
               )}
             </div>
-            <div className="dk-canvas-toolbar" aria-label="Canvas controls">
-              <button
-                type="button"
+            <div
+              className="absolute bottom-3 left-1/2 z-1 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-solid border-studio-border bg-studio-surface px-1.5 py-0.5 max-[660px]:top-3 max-[660px]:bottom-auto"
+              aria-label="Canvas controls"
+            >
+              <Button
+                variant="plain"
+                className={toolbarButtonClass}
                 title="Zoom out (−)"
                 aria-label="Zoom out"
                 onClick={() => zoom(1 / 1.2)}
                 disabled={!visiblePositions.length}
               >
                 <Icon name="minus" />
-              </button>
+              </Button>
               <ZoomMenu
                 scale={view.scale}
                 disabled={!visiblePositions.length}
@@ -1651,41 +1704,45 @@ function Studio() {
                 onFit={fitSelection}
                 fitLabel={fitLabel}
               />
-              <button
-                type="button"
+              <Button
+                variant="plain"
+                className={toolbarButtonClass}
                 title="Zoom in (+)"
                 aria-label="Zoom in"
                 onClick={() => zoom(1.2)}
                 disabled={!visiblePositions.length}
               >
                 <Icon name="plus" />
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="plain"
+                className={toolbarButtonClass}
                 title={`${fitLabel} (0)`}
                 aria-label={fitLabel}
                 onClick={fitSelection}
                 disabled={!visiblePositions.length}
               >
                 <Icon name="fit" />
-              </button>
+              </Button>
             </div>
           </>
         )}
         {destination === "page" && page && (
           <nav
-            className="dk-sidebar dk-frames"
+            className={
+              panelClass + " left-3 w-[clamp(142px,16vw,210px)] px-2 py-3"
+            }
             aria-labelledby="dk-frames-heading"
             ref={frameList}
           >
             <h2
               id="dk-frames-heading"
-              className="dk-panel-title"
+              className={panelTitleClass + " px-[7px]"}
               title="Shift-click or Ctrl/Command-click to select multiple frames"
             >
               Frames
             </h2>
-            <ul className="dk-nav-list">{frameItems("page")}</ul>
+            <ul className={navigationListClass}>{frameItems("page")}</ul>
           </nav>
         )}
         {!overview && page && active && (
@@ -1711,4 +1768,8 @@ function Studio() {
   );
 }
 
-createRoot(document.getElementById("app")!).render(<Studio />);
+createRoot(document.getElementById("app")!).render(
+  <TooltipProvider delayDuration={0}>
+    <Studio />
+  </TooltipProvider>,
+);

@@ -295,12 +295,28 @@ test("lays out the Studio workspace and exports from the header", async () => {
           .count(),
       ).toBe(0);
       const copy = inspector.getByRole("button", { name: "Copy CLI command" });
+      expect(
+        await copy.evaluate((node) => getComputedStyle(node).backgroundColor),
+      ).toBe("rgb(96, 70, 191)");
+      const frameDocument = page.frameLocator('iframe[title="Launch post"]');
+      expect(
+        await frameDocument
+          .locator("html")
+          .evaluate((node) =>
+            getComputedStyle(node).getPropertyValue("--spacing"),
+          ),
+      ).toBe("");
+      const tooltip = page.getByRole("tooltip");
       await copy.hover();
-      await inspector
-        .getByRole("tooltip")
-        .getByText("Copy the CLI command for this export")
-        .waitFor();
+      await tooltip.getByText("Copy the CLI command for this export").waitFor();
+      await page.keyboard.press("Escape");
+      await tooltip.waitFor({ state: "hidden" });
       await copy.click();
+      await inspector
+        .locator("#dk-export")
+        .getByRole("status")
+        .getByText("Copied", { exact: true })
+        .waitFor();
       expect(
         await page.evaluate(() => sessionStorage.getItem("copiedCommand")),
       ).toBe("npx designkit export --frame field-notes/social/launch");
@@ -331,7 +347,7 @@ test("lays out the Studio workspace and exports from the header", async () => {
 
       const canvas = page.getByRole("region", { name: /^Design canvas/ });
       const artboards = canvas.locator("[data-artboard]");
-      const active = canvas.locator(".is-active");
+      const active = canvas.locator("[data-artboard][data-active]");
       const background = () =>
         canvas.evaluate((node) =>
           getComputedStyle(node).backgroundPosition.split(" ").map(parseFloat),
@@ -402,7 +418,10 @@ test("lays out the Studio workspace and exports from the header", async () => {
       expect(
         await canvas.evaluate((node) => getComputedStyle(node).backgroundImage),
       ).toBe("none");
-      expect(await canvas.locator(".dk-artboard-label").count()).toBe(0);
+      expect(
+        await artboards.evaluate((node) => getComputedStyle(node).outlineStyle),
+      ).toBe("none");
+      expect(await canvas.locator("[data-artboard-label]").count()).toBe(0);
 
       await exportScope("Export frame", "0 rendered · 1 reused");
 
@@ -418,6 +437,11 @@ test("lays out the Studio workspace and exports from the header", async () => {
       ).toBe(true);
       await page.keyboard.press("Escape");
       expect(await switchFrame.getAttribute("aria-expanded")).toBe("false");
+      await expect
+        .poll(() =>
+          switchFrame.evaluate((node) => node === document.activeElement),
+        )
+        .toBe(true);
 
       await switchFrame.click();
       await navigation
@@ -457,11 +481,29 @@ test("lays out the Studio workspace and exports from the header", async () => {
       );
       const toolbar = (await page.getByLabel("Canvas controls").boundingBox())!;
       expect(
-        (await active.locator(".dk-artboard-label").boundingBox())!.y,
+        (await active.locator("[data-artboard-label]").boundingBox())!.y,
       ).toBeGreaterThan(toolbar.y + toolbar.height);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(390);
+      const switchPage = navigation.getByRole("button", {
+        name: "Switch page",
+      });
+      await switchPage.click();
+      const pageOptions = navigation.getByRole("dialog", {
+        name: "Switch page",
+      });
+      const popup = (await pageOptions.boundingBox())!;
+      expect(popup.x).toBeGreaterThanOrEqual(11);
+      expect(popup.x + popup.width).toBeLessThanOrEqual(379);
+      await page.keyboard.press("Escape");
+      await pageOptions.waitFor({ state: "hidden" });
+      const zoomTrigger = page.getByLabel("Zoom level");
+      await zoomTrigger.click();
+      const zoomOptions = page.getByRole("dialog", { name: "Zoom options" });
+      expect((await zoomOptions.boundingBox())!.y).toBeGreaterThan(toolbar.y);
+      await page.keyboard.press("Escape");
+      await zoomOptions.waitFor({ state: "hidden" });
       await navigation
         .getByRole("button", { name: "Project: Field Notes" })
         .click();
@@ -708,23 +750,24 @@ test("selects artboards by their labels, exports only the selection, and changes
       expect(toggleButton.x + toggleButton.width).toBeLessThanOrEqual(
         mainButton.x + mainButton.width,
       );
-      expect(await navigation.locator(".dk-breadcrumb-separator").count()).toBe(
-        1,
-      );
+      expect(
+        await navigation.locator("[data-breadcrumb-separator]").count(),
+      ).toBe(1);
       expect(
         await wordmark.evaluate(
           (node) =>
             Number.parseFloat(
-              getComputedStyle(node.querySelector(".dk-brand-edition")!)
+              getComputedStyle(node.querySelector("[data-brand-edition]")!)
                 .fontSize,
             ) <
             Number.parseFloat(
-              getComputedStyle(node.querySelector(".dk-brand-name")!).fontSize,
+              getComputedStyle(node.querySelector("[data-brand-name]")!)
+                .fontSize,
             ),
         ),
       ).toBe(true);
 
-      const world = canvas.locator(".dk-world");
+      const world = canvas.locator("[data-canvas-world]");
       await world.evaluate((node) => {
         node.setAttribute("data-view-updates", "0");
         new MutationObserver((records) => {
@@ -778,7 +821,9 @@ test("selects artboards by their labels, exports only the selection, and changes
       await inspector
         .getByRole("heading", { name: "2 frames selected" })
         .waitFor();
-      expect(await canvas.locator(".is-active").count()).toBe(2);
+      expect(await canvas.locator("[data-artboard][data-active]").count()).toBe(
+        2,
+      );
       expect(await launch.getAttribute("aria-pressed")).toBe("true");
       await frames
         .getByRole("button", { name: "Launch post", exact: true })
@@ -819,10 +864,20 @@ test("selects artboards by their labels, exports only the selection, and changes
         (await canvas.locator('[data-artboard="launch"]').boundingBox())?.width,
       ).toBeCloseTo(1080);
       await zoom.press("Enter");
-      await page
+      const choices = page.getByRole("dialog", { name: "Zoom options" });
+      await page.keyboard.press("Tab");
+      expect(
+        await choices
+          .getByRole("button", { name: "25%", exact: true })
+          .evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      await choices
         .getByRole("button", { name: "Fit selected frames", exact: true })
-        .last()
         .click();
+      await choices.waitFor({ state: "hidden" });
+      await expect
+        .poll(() => zoom.evaluate((node) => node === document.activeElement))
+        .toBe(true);
       expect((await zoom.textContent())?.trim()).not.toBe("100%");
       await page.emulateMedia({ reducedMotion: "reduce" });
       const transformImmediately = await world.evaluate(
@@ -845,9 +900,9 @@ test("selects artboards by their labels, exports only the selection, and changes
       await sidebarBanner.dblclick();
       await navigation.getByRole("button", { name: "Frame: Banner" }).waitFor();
       expect(await canvas.locator("[data-artboard]").count()).toBe(1);
-      expect(await navigation.locator(".dk-breadcrumb-separator").count()).toBe(
-        2,
-      );
+      expect(
+        await navigation.locator("[data-breadcrumb-separator]").count(),
+      ).toBe(2);
     } finally {
       await browser.close();
     }
@@ -936,7 +991,7 @@ test("centers pages that fit, keeps oversized pages top-left, and copies the fra
       expect(
         await page.evaluate(() => sessionStorage.getItem("copiedSelector")),
       ).toBe("layout/wide/second");
-      await inspector
+      await page
         .getByRole("tooltip")
         .getByText("Copied", { exact: true })
         .waitFor();
