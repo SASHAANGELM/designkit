@@ -22,6 +22,20 @@ jobs:
       - if: runner.os == 'Linux'
         run: pnpm --filter @sashaangelm/designkit exec playwright install-deps chromium
       - run: node packages/designkit/dist/cli.js setup
+      - name: Allow sandbox namespaces for pinned Chromium
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          browsers=("$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell)
+          test "${#browsers[@]}" -eq 1
+          sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile designkit-ci-chromium "${browsers[0]}" flags=(unconfined) {
+            userns,
+          }
+          EOF
       - run: pnpm test
       - name: Verify packed packages outside the workspace
         shell: pwsh
