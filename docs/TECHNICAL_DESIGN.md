@@ -55,6 +55,7 @@ Presets: frame exports array overrides project default; explicit CLI format/scal
 
 ```
 designkit init
+designkit migrate [directory] [--dry-run | --apply] [--json]
 designkit setup
 designkit studio [--port 4173] [--no-open]
 designkit list [--json]

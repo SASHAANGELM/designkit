@@ -158,6 +158,12 @@ npx designkit export --frame field-notes/social/launch --watch
 
 Watch mode exports once at startup and again when workspace files change. It groups rapid changes, ignores the output and cache directories, and retries after the next change if an export fails. Press Ctrl+C to finish the current export and stop. The exit status reflects the last completed run. Restart the command after changing `designkit.config.ts`. With `--json`, stdout contains one JSON object per completed run, one per line.
 
+## Upgrade an existing workspace
+
+Update `@sashaangelm/designkit` with your project’s package manager. Run `npx designkit migrate` to preview changes, then `npx designkit migrate --apply` to write them. Package installation leaves project migration to this command. To target a different workspace with the running CLI, pass its directory as the positional argument. For scripts, use `--json` and read `dryRun` and `changes` in the report. `--dry-run` is an explicit alias for preview mode. A successful run with `changes: []` has no applicable changes.
+
+`starter-output-directory` recognizes the config shipped with the 0.2.0 initializer and changes its output setting from `outputs` to `output`. It preserves both directories and leaves the project’s source, dependencies, and Git ignore rules intact. The 0.2.0 starter already ignores both output paths. After migration, the old `outputs/` directory can count toward export freshness checks. Archive it outside the workspace if you no longer need those images there. If your config has been customized, you can change `output` to `"output"` yourself and review any scripts and ignore rules that reference the old directory. You can also keep your current output setting.
+
 ### Move an existing workspace into src
 
 Move your entry, design folders, CSS, and local assets together so their relative imports keep working. Set `entry: "src/designkit.root.tsx"` in `designkit.config.ts`. The `output` setting defaults to `output` when omitted. Update your TypeScript includes and any scripts that refer to the old paths. If `globalCss` is configured, update its path too. Existing workspaces can keep their current layout.

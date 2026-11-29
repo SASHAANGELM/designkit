@@ -145,6 +145,18 @@ npx designkit check
 
 `init` adds missing starter files and preserves your existing files, including `package.json` and its scripts. Use `npx designkit studio` to preview and `npx designkit export --frame field-notes/social/launch` to export the starter if it was added.
 
+## Upgrade an existing Designkit project
+
+After installing a Designkit release that includes `migrate`, run these commands from your design project's root.
+
+```sh
+npx designkit migrate
+npx designkit migrate --apply
+npx designkit check
+```
+
+The first command previews the changes. Use `--apply` when you’re ready to write them. The migration for the 0.2.0 starter switches new exports to `output/` and leaves existing images in `outputs/`. Run the command once per design repository. [Migration reference](docs/SDK.md#upgrade-an-existing-workspace)
+
 ## Troubleshooting and reference
 
 - **Chromium reports missing libraries on Linux.** From the Designkit repository root, run `pnpm --filter @sashaangelm/designkit exec playwright install-deps chromium`. [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)

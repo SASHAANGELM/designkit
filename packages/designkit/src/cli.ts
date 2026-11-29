@@ -3,6 +3,7 @@ import { Command, InvalidArgumentError, Option } from "commander";
 import { launchBrowser, setupBrowser } from "./browser.js";
 import { readExportStatus } from "./export-metadata.js";
 import { exportProject, inspectProject } from "./exporter.js";
+import { migrateProject } from "./migrations.js";
 import { loadProject } from "./project.js";
 import type { Diagnostic, FrameSource } from "./render-types.js";
 import { scaffoldProject } from "./scaffold.js";
@@ -106,6 +107,39 @@ program
       );
     }
   });
+
+program
+  .command("migrate [directory]")
+  .description("Preview or apply migrations for an existing Designkit project")
+  .addOption(
+    new Option("--dry-run", "Preview changes (default)").conflicts("apply"),
+  )
+  .option("--apply", "Write the proposed changes")
+  .option("--json", "Output a JSON report")
+  .action(
+    async (directory: string | undefined, { apply }: { apply?: boolean }) => {
+      const result = await migrateProject(
+        directory ?? process.cwd(),
+        apply === true,
+      );
+      if (!json) {
+        if (!result.changes.length) {
+          console.log(
+            "No automatic migrations apply. See the SDK migration guide for custom configurations.",
+          );
+        }
+        for (const change of result.changes) {
+          console.log(
+            `${result.dryRun ? "Would update" : "Updated"} ${change.file} (${change.id}). ${change.description}`,
+          );
+        }
+        if (result.dryRun && result.changes.length) {
+          console.log("Run again with --apply to write the changes.");
+        }
+      }
+      report("migrate", result);
+    },
+  );
 
 program
   .command("studio")

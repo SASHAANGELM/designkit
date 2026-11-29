@@ -270,6 +270,44 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
   ]);
 }, 30_000);
 
+test("migrates the released starter output path and exports to the new directory", async () => {
+  await scaffoldProject(project, { mode: "create" });
+  const config = join(project, "designkit.config.ts");
+  const starter = await readFile(config, "utf8");
+  const legacy = starter
+    .replace('output: "output"', 'output: "outputs"')
+    .replace('  cacheIgnore: ["README.md", "AGENTS.md"],\n', "");
+  await writeFile(config, legacy);
+  const args = ["export", "--frame", "workspace/main/blank", "--scale", "2"];
+  const before = await invoke(...args);
+  expect(before.code, JSON.stringify(before.report)).toBe(0);
+  const oldPath = join(project, "outputs/workspace/main/blank@2x.png");
+  const oldImage = await readFile(oldPath);
+
+  const preview = await invoke("migrate", project);
+  expect(preview.code).toBe(0);
+  expect(preview.report).toMatchObject({
+    version: 2,
+    command: "migrate",
+    ok: true,
+    dryRun: true,
+    changes: [{ id: "starter-output-directory" }],
+  });
+  expect(await readFile(config, "utf8")).toBe(legacy);
+  expect((await invoke("migrate", "--dry-run", "--apply")).code).toBe(2);
+  const applied = await invoke("migrate", "--apply");
+  expect(applied.code).toBe(0);
+  expect(applied.report).toEqual({ ...preview.report, dryRun: false });
+  expect((await invoke("migrate", "--apply")).report.changes).toEqual([]);
+
+  const after = await invoke(...args);
+  expect(after.code, JSON.stringify(after.report)).toBe(0);
+  expect(after.report.files).toMatchObject([
+    { path: "output/workspace/main/blank@2x.png", width: 2160, height: 2160 },
+  ]);
+  expect(await readFile(oldPath)).toEqual(oldImage);
+}, 30_000);
+
 test("reuses a full batch without Chromium, then captures only missing, changed or forced exports", async () => {
   await cp(join(example, "src"), join(project, "src"), { recursive: true });
   const args = [

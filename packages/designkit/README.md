@@ -12,6 +12,8 @@ Choose **Recommended** setup and include the sample projects to try the export b
 
 In an existing React project, run `npm install @sashaangelm/designkit`, `npx designkit init`, and `npx designkit setup`. Setup installs the Chromium version used for exports.
 
+After upgrading Designkit in an existing design project, run `npx designkit migrate` to preview project changes and `npx designkit migrate --apply` to apply them.
+
 ```sh
 cd my-designs
 npx designkit list --json
