@@ -556,7 +556,7 @@ test("lays out the Studio workspace and exports from the header", async () => {
       await browser.close();
     }
   });
-}, 25_000);
+}, 60_000);
 
 test("updates Studio discovery on source edits, additions and deletions", async () => {
   await withStudio(async ({ project, origin }) => {

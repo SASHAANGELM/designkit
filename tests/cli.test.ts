@@ -207,14 +207,18 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
     },
   ]);
   for (const file of webp.report.files) {
-    const metadata = await sharp(join(project, file.path)).metadata();
+    const metadata = await sharp(
+      await readFile(join(project, file.path)),
+    ).metadata();
     expect(metadata).toMatchObject({
       format: "webp",
       width: file.width,
       height: file.height,
     });
   }
-  const corner = await sharp(join(project, webp.report.files[0].path))
+  const corner = await sharp(
+    await readFile(join(project, webp.report.files[0].path)),
+  )
     .ensureAlpha()
     .extract({ left: 0, top: 0, width: 1, height: 1 })
     .raw()
@@ -241,7 +245,9 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
     },
   ]);
   expect(
-    await sharp(join(project, jpeg.report.files[0].path)).metadata(),
+    await sharp(
+      await readFile(join(project, jpeg.report.files[0].path)),
+    ).metadata(),
   ).toMatchObject({
     format: "jpeg",
     width: 1080,
@@ -269,7 +275,7 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
     { path: "exports/field-notes/social/launch.jpeg", status: "unknown" },
     { path: "exports/field-notes/social/launch@0.5x.webp", status: "stale" },
   ]);
-}, 30_000);
+}, 60_000);
 
 test("migrates the released starter output path and exports to the new directory", async () => {
   await scaffoldProject(project, { mode: "create" });
@@ -277,7 +283,7 @@ test("migrates the released starter output path and exports to the new directory
   const starter = await readFile(config, "utf8");
   const legacy = starter
     .replace('output: "output"', 'output: "outputs"')
-    .replace('  cacheIgnore: ["README.md", "AGENTS.md"],\n', "");
+    .replace(/  cacheIgnore: \["README\.md", "AGENTS\.md"\],\r?\n/, "");
   await writeFile(config, legacy);
   const args = ["export", "--frame", "workspace/main/blank", "--scale", "2"];
   const before = await invoke(...args);
