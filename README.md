@@ -45,7 +45,7 @@ With Studio running, edit `src/designkit.root.tsx` and save to update the previe
 
 Choose **Create thread** or **Place pin** under **Threads** in the left sidebar, then click a frame or an empty part of the page. Open a thread from the sidebar or its canvas pin to read and reply in a popup. Open **Thread actions** in the popup to copy an agent brief, run the thread in a configured local agent, or resolve it. Resolved threads move into the collapsed **Resolved** group. [Local launcher setup](docs/SDK.md#run-threads-in-a-local-agent)
 
-Studio saves one JSON file per thread under `.designkit/threads/` and picks up changes from disk while the sidebar is open. Commit those files to share the conversation through Git. Drag a pin to reposition it or use **Move pin** to reattach a thread. Agents can read the conversation with `npx designkit threads list --json` and post a labeled reply with `npx designkit threads reply <thread-id> --body-file <path>`.
+Studio saves each conversation in `.designkit/threads/<thread-id>.json` and picks up changes from disk while the sidebar is open. Commit those files to share the conversation through Git. Drag a pin to reposition it or use **Move pin** to reattach a thread. Agents can read the conversation with `npx designkit threads list --json` and post a labeled reply with `npx designkit threads reply <thread-id> --body-file <path>`.
 
 ### Explore the sample projects
 

@@ -1,11 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, rmdir } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rmdir,
+  unlink,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
   agentThreadLimit,
-  legacyCommentsDirectory,
   threadsDirectory,
   commentTextLimit,
 } from "./thread-types.js";
@@ -64,17 +70,11 @@ const threadSchema = z.strictObject({
   revision: id,
   anchor,
   text: z.union([text, z.literal("")]),
-  replies: z.array(replySchema).optional(),
+  replies: z.array(replySchema),
   status,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
-const deletedThreadSchema = z.strictObject({
-  version: z.literal(1),
-  id,
-  deleted: z.literal(true),
-});
-const storedThreadSchema = z.union([threadSchema, deletedThreadSchema]);
 const conversationRevision = z.string().regex(/^[a-f0-9]{64}$/);
 const commentTarget = { id, revision: id, conversationRevision, commentId: id };
 
@@ -121,7 +121,7 @@ function isMissing(error: unknown) {
 }
 
 function threadPath(threadId: string) {
-  return `${threadsDirectory}/${threadId}/thread.json`;
+  return `${threadsDirectory}/${threadId}.json`;
 }
 
 async function directoryExists(root: string, directory: string) {
@@ -138,68 +138,24 @@ async function directoryExists(root: string, directory: string) {
   return true;
 }
 
-async function readRecord<T extends { id: string }>(
-  root: string,
-  path: string,
-  expectedId: string,
-  schema: z.ZodType<T>,
-  sizeLimit = Infinity,
-) {
-  const absolute = join(root, path);
+async function readThread(path: string, expectedId: string) {
   try {
-    const info = await lstat(absolute);
-    if (!info.isFile() || info.size > sizeLimit)
-      throw new Error(`Invalid annotation file: ${path}`);
-    const contents = await readFile(absolute, "utf8");
+    const info = await lstat(path);
+    if (!info.isFile()) throw new Error(`Invalid annotation file: ${path}`);
+    const contents = await readFile(path, "utf8");
     let parsed: unknown;
     try {
       parsed = JSON.parse(contents);
     } catch {
       throw new Error(`Invalid JSON in annotation file: ${path}`);
     }
-    const record = schema.safeParse(parsed);
+    const record = threadSchema.safeParse(parsed);
     if (!record.success || record.data.id !== expectedId)
       throw new Error(`Invalid annotation file: ${path}`);
     return record.data;
   } catch (error) {
     if (!isMissing(error)) throw error;
   }
-}
-
-async function readThread(root: string, threadId: string) {
-  if (await directoryExists(root, `${threadsDirectory}/${threadId}`)) {
-    const current = await readRecord(
-      root,
-      threadPath(threadId),
-      threadId,
-      storedThreadSchema,
-    );
-    if (current) return "deleted" in current ? undefined : current;
-  }
-  if (await directoryExists(root, legacyCommentsDirectory)) {
-    const previous = await readRecord(
-      root,
-      `${legacyCommentsDirectory}/${threadId}.json`,
-      threadId,
-      threadSchema,
-    );
-    if (previous) return previous;
-  }
-}
-
-async function entries(root: string, directory: string) {
-  if (!(await directoryExists(root, directory))) return [];
-  return readdir(join(root, directory)).catch((error) => {
-    if (!isMissing(error)) throw error;
-    return [];
-  });
-}
-
-function jsonIds(files: string[]) {
-  return files
-    .filter((file) => file.endsWith(".json"))
-    .map((file) => file.slice(0, -5))
-    .filter((item) => id.safeParse(item).success);
 }
 
 function oldestFirst(
@@ -209,27 +165,8 @@ function oldestFirst(
   return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 }
 
-async function withReplies(
-  root: string,
-  record: ThreadRecord & { replies?: ThreadReply[] },
-): Promise<DesignThread> {
-  const directory = `${threadsDirectory}/${record.id}/replies`;
-  const storedReplies =
-    record.replies ??
-    (
-      await Promise.all(
-        jsonIds(await entries(root, directory)).map((replyId) =>
-          readRecord(
-            root,
-            `${directory}/${replyId}.json`,
-            replyId,
-            replySchema,
-            8192,
-          ),
-        ),
-      )
-    ).filter((reply) => reply !== undefined);
-  const replies = [...storedReplies].sort(oldestFirst);
+function withConversationRevision(record: ThreadRecord): DesignThread {
+  const replies = [...record.replies].sort(oldestFirst);
   const conversationRevision = createHash("sha256")
     .update(JSON.stringify(replies))
     .digest("hex");
@@ -237,14 +174,22 @@ async function withReplies(
 }
 
 export async function listThreads(root: string) {
-  const current = (await entries(root, threadsDirectory)).filter(
-    (item) => id.safeParse(item).success,
-  );
-  const legacy = jsonIds(await entries(root, legacyCommentsDirectory));
+  if (!(await directoryExists(root, threadsDirectory))) return [];
+  const files = await readdir(join(root, threadsDirectory)).catch((error) => {
+    if (!isMissing(error)) throw error;
+    return [];
+  });
+  const ids = files
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => file.slice(0, -5))
+    .filter((item) => id.safeParse(item).success);
   const threads = await Promise.all(
-    [...new Set([...current, ...legacy])].map(async (threadId) => {
-      const thread = await readThread(root, threadId);
-      if (thread) return withReplies(root, thread);
+    ids.map(async (threadId) => {
+      const thread = await readThread(
+        join(root, threadPath(threadId)),
+        threadId,
+      );
+      if (thread) return withConversationRevision(thread);
     }),
   );
   return threads.filter((thread) => thread !== undefined).sort(oldestFirst);
@@ -256,10 +201,10 @@ async function updateThread<T>(
   root: string,
   threadId: string,
   update: (
-    current: ThreadRecord & { replies: ThreadReply[] },
+    current: ThreadRecord,
     conversationRevision: string,
   ) => {
-    record: ThreadRecord & { replies: ThreadReply[] };
+    record: ThreadRecord;
     result: T;
     remove?: boolean;
   },
@@ -280,21 +225,14 @@ async function updateThread<T>(
     }
   }
   try {
-    const stored = await readThread(root, threadId);
+    const stored = await readThread(path, threadId);
     if (!stored) throw new ThreadConflict("This thread was removed.");
-    const { conversationRevision, ...current } = await withReplies(
-      root,
-      stored,
-    );
+    const { conversationRevision, ...current } =
+      withConversationRevision(stored);
     const { record, result, remove } = update(current, conversationRevision);
-    // A marker also suppresses legacy records and replies for this ID.
-    const data = remove
-      ? Buffer.from(
-          JSON.stringify({ version: 1, id: threadId, deleted: true }) + "\n",
-        )
-      : serialize(record);
-    await writeOutput(path, data, true);
-    return { result, thread: await withReplies(root, record) };
+    if (remove) await unlink(path);
+    else await writeOutput(path, serialize(record), true);
+    return { result, thread: withConversationRevision(record) };
   } finally {
     await rmdir(lock);
   }
@@ -340,7 +278,7 @@ export async function saveThread(
 ): Promise<DesignThread> {
   if (input.action === "create") {
     const now = new Date().toISOString();
-    const thread: ThreadRecord & { replies: ThreadReply[] } = {
+    const thread: ThreadRecord = {
       version: 1,
       id: randomUUID(),
       revision: randomUUID(),
@@ -353,7 +291,7 @@ export async function saveThread(
     };
     const path = await outputPath(root, threadPath(thread.id));
     await writeOutput(path, serialize(thread), false);
-    return withReplies(root, thread);
+    return withConversationRevision(thread);
   }
   if (input.action === "reply")
     return (await appendReply(root, input.id, input.text, "user")).thread;
@@ -415,6 +353,6 @@ export async function saveThread(
   ).thread;
 }
 
-function serialize(record: ThreadRecord & { replies: ThreadReply[] }) {
+function serialize(record: ThreadRecord) {
   return Buffer.from(JSON.stringify(record, null, 2) + "\n");
 }

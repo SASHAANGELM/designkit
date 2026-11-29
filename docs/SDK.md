@@ -181,7 +181,7 @@ The left sidebar lists the current page's frames and threads. Focused Frame view
 
 Select a sidebar thread or pin to open the conversation and fit its frame. Page pins pan into view at the current zoom. Click outside the popup or press Escape to close it. Click the page name in the header to restore the default page position and zoom. Choose **Reply** to add a **User** comment. CLI replies are labeled **Agent**. Open a comment's actions to edit or delete it. Deleting the last comment leaves an empty thread that can receive new replies. Use **Resolve thread** or **Reopen thread** under **Thread actions** to change the thread's status. The sidebar refreshes from disk every two seconds and preserves an in-progress reply.
 
-Studio saves the opener and replies together in `.designkit/threads/<id>/thread.json`. Commit these files to share conversations through Git. Existing pins in `.designkit/comments/` and split replies under `.designkit/threads/<id>/replies/` are read as before. The first write saves the complete conversation in `thread.json`, which then becomes authoritative. Old files remain on disk. Use a current CLI and Studio together when editing consolidated threads. **Delete thread** replaces the current thread with a deletion marker after confirmation. The marker also hides any older copies in legacy storage.
+Studio saves the opener and replies together in `.designkit/threads/<thread-id>.json`. Commit these files to share conversations through Git. Studio and the CLI ignore files saved in earlier layouts. **Delete thread** removes its JSON file after confirmation.
 
 ### Run threads in a local agent
 

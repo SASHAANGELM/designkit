@@ -1,9 +1,5 @@
 export const threadsDirectory = ".designkit/threads";
-export const legacyCommentsDirectory = ".designkit/comments";
-export const annotationDirectories = [
-  threadsDirectory,
-  legacyCommentsDirectory,
-];
+export const annotationDirectories = [threadsDirectory];
 export const commentTextLimit = 1000;
 export const agentThreadLimit = 25;
 
@@ -41,6 +37,7 @@ export type ThreadRecord = {
   status: "open" | "resolved";
   createdAt: string;
   updatedAt: string;
+  replies: ThreadReply[];
 };
 
 export type ThreadReply = {
@@ -52,7 +49,6 @@ export type ThreadReply = {
 };
 
 export type DesignThread = ThreadRecord & {
-  replies: ThreadReply[];
   conversationRevision: string;
 };
 

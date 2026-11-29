@@ -17,79 +17,70 @@ import {
   saveThread,
 } from "../packages/designkit/src/threads.js";
 
-test("opens a legacy pin in place and promotes it on its first reply", async () => {
+test("stores concurrent replies in one flat JSON file and removes it on deletion", async () => {
   const root = await realpath(
     await mkdtemp(join(tmpdir(), "designkit-thread-test-")),
   );
   try {
-    const directory = join(root, ".designkit", "comments");
-    await mkdir(directory, { recursive: true });
-    const time = "2026-01-01T12:00:00.000Z";
-    const legacy = {
-      version: 1,
-      id: randomUUID(),
-      revision: randomUUID(),
+    const first = await saveThread(root, {
+      action: "create",
       anchor: { kind: "page", selector: "workspace/main", x: 3, y: 4 },
-      text: "An earlier note",
-      status: "resolved",
-      createdAt: time,
-      updatedAt: time,
-    };
-    const original = join(directory, legacy.id + ".json");
-    const originalText = JSON.stringify(legacy);
-    await writeFile(original, originalText);
-    const modern = join(root, ".designkit", "threads", legacy.id);
-    const [first] = await listThreads(root);
-    expect(first).toMatchObject({ ...legacy, replies: [] });
-    await expect(readdir(modern)).rejects.toMatchObject({ code: "ENOENT" });
+      text: "Opening comment",
+    });
+    const directory = join(root, ".designkit", "threads");
+    const name = `${first.id}.json`;
+    const file = join(directory, name);
+    const { conversationRevision, ...initialRecord } = first;
+    expect(await readdir(directory)).toEqual([name]);
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual(initialRecord);
+    expect(await listThreads(root)).toEqual([first]);
 
     await Promise.all([
-      replyToThread(root, legacy.id, "A verified fix", "agent"),
-      saveThread(root, { action: "reply", id: legacy.id, text: "Thanks" }),
+      replyToThread(root, first.id, "A verified fix", "agent"),
+      saveThread(root, { action: "reply", id: first.id, text: "Thanks" }),
     ]);
-    const [promoted] = await listThreads(root);
-    expect(promoted).toMatchObject(legacy);
-    expect(promoted.replies).toHaveLength(2);
-    expect(promoted.replies).toEqual(
+    const [updated] = await listThreads(root);
+    expect(updated.replies).toHaveLength(2);
+    expect(updated.replies).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ author: "agent", text: "A verified fix" }),
         expect.objectContaining({ author: "user", text: "Thanks" }),
       ]),
     );
-    expect(promoted.conversationRevision).not.toBe(first.conversationRevision);
-    expect(await readdir(modern)).toEqual(["thread.json"]);
-    expect(await readFile(original, "utf8")).toBe(originalText);
-    expect(
-      JSON.parse(await readFile(join(modern, "thread.json"), "utf8")),
-    ).toEqual({ ...legacy, replies: promoted.replies });
+    expect(updated.conversationRevision).not.toBe(conversationRevision);
+    expect(await readdir(directory)).toEqual([name]);
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      ...initialRecord,
+      replies: updated.replies,
+    });
     await expect(
       replyToThread(root, "../escape", "Hello", "agent"),
     ).rejects.toThrow();
 
     const deletion = {
       action: "deleteThread" as const,
-      id: legacy.id,
-      revision: promoted.revision,
-      conversationRevision: first.conversationRevision,
+      id: first.id,
+      revision: updated.revision,
+      conversationRevision,
     };
     await expect(saveThread(root, deletion)).rejects.toThrow(
       "This conversation changed",
     );
     await saveThread(root, {
       ...deletion,
-      conversationRevision: promoted.conversationRevision,
+      conversationRevision: updated.conversationRevision,
     });
     expect(await listThreads(root)).toEqual([]);
-    expect(await readFile(original, "utf8")).toBe(originalText);
+    expect(await readdir(directory)).toEqual([]);
     await expect(
-      replyToThread(root, legacy.id, "Late reply", "agent"),
+      replyToThread(root, first.id, "Late reply", "agent"),
     ).rejects.toThrow("This thread was removed");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test("consolidates split replies and can edit and delete comments without restoring old copies", async () => {
+test("edits and deletes comments in the flat JSON file", async () => {
   const root = await realpath(
     await mkdtemp(join(tmpdir(), "designkit-thread-test-")),
   );
@@ -99,37 +90,28 @@ test("consolidates split replies and can edit and delete comments without restor
       anchor: { kind: "page", selector: "workspace/main", x: 3, y: 4 },
       text: "Opening comment",
     });
-    const metadata: Partial<typeof thread> = { ...thread };
-    delete metadata.replies;
-    delete metadata.conversationRevision;
-    const directory = join(root, ".designkit", "threads", thread.id);
-    const replyDir = join(directory, "replies");
-    await mkdir(replyDir);
-    const legacyReply = {
-      version: 1,
-      id: randomUUID(),
-      author: "agent",
-      text: "The old reply",
-      createdAt: thread.createdAt,
-    };
-    const previous = join(replyDir, legacyReply.id + ".json");
-    await writeFile(join(directory, "thread.json"), JSON.stringify(metadata));
-    await writeFile(previous, JSON.stringify(legacyReply));
+    const reply = await replyToThread(
+      root,
+      thread.id,
+      "Original reply",
+      "agent",
+    );
+    const file = join(root, ".designkit", "threads", `${thread.id}.json`);
     const [original] = await listThreads(root);
-    expect(original.replies).toEqual([legacyReply]);
+    expect(original.replies).toEqual([reply]);
 
     const target = {
       id: original.id,
       revision: original.revision,
       conversationRevision: original.conversationRevision,
-      commentId: legacyReply.id,
+      commentId: reply.id,
     };
     const edited = await saveThread(root, {
       ...target,
       action: "editComment",
       text: "Edited reply",
     });
-    expect(edited.replies).toEqual([{ ...legacyReply, text: "Edited reply" }]);
+    expect(edited.replies).toEqual([{ ...reply, text: "Edited reply" }]);
     await expect(
       saveThread(root, { ...target, action: "deleteComment" }),
     ).rejects.toThrow("This thread changed");
@@ -149,10 +131,33 @@ test("consolidates split replies and can edit and delete comments without restor
     });
     expect(withoutOpening).toMatchObject({ text: "", replies: [] });
     expect(await listThreads(root)).toEqual([withoutOpening]);
-    expect(JSON.parse(await readFile(previous, "utf8"))).toEqual(legacyReply);
-    expect(
-      JSON.parse(await readFile(join(directory, "thread.json"), "utf8")),
-    ).toMatchObject({ text: "", replies: [] });
+    expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+      text: "",
+      replies: [],
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ignores thread files in the previous layouts", async () => {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "designkit-thread-test-")),
+  );
+  try {
+    const id = randomUUID();
+    const nested = join(root, ".designkit", "threads", id);
+    const comments = join(root, ".designkit", "comments");
+    await mkdir(nested, { recursive: true });
+    await mkdir(comments, { recursive: true });
+    await writeFile(join(nested, "thread.json"), "unused");
+    await writeFile(join(comments, `${id}.json`), "unused");
+
+    expect(await listThreads(root)).toEqual([]);
+    await expect(replyToThread(root, id, "Reply", "agent")).rejects.toThrow(
+      "This thread was removed",
+    );
+    expect(await readdir(join(root, ".designkit", "threads"))).toEqual([id]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -1193,7 +1193,7 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
       const readThread = async () =>
         JSON.parse(
           await readFile(
-            join(project, ".designkit/threads", frame.id, "thread.json"),
+            join(project, ".designkit/threads", `${frame.id}.json`),
             "utf8",
           ),
         );
@@ -1550,8 +1550,7 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
       const currentFile = join(
         project,
         ".designkit/threads",
-        current.id,
-        "thread.json",
+        `${current.id}.json`,
       );
       await writeFile(
         currentFile,
@@ -1656,7 +1655,7 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
         .poll(async () =>
           JSON.parse(
             await readFile(
-              join(project, ".designkit/threads", orphan.id, "thread.json"),
+              join(project, ".designkit/threads", `${orphan.id}.json`),
               "utf8",
             ),
           ),
