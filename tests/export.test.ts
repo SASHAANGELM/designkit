@@ -21,29 +21,30 @@ const example = fileURLToPath(new URL("../examples/basic", import.meta.url));
 test("renders local fonts and exports a transparent 1080px frame at 1x and 2x", async () => {
   const project = await mkdtemp(join(example, ".test-"));
   try {
-    for (const dir of ["designkit.root.tsx", "designs", "styles", "assets"]) {
-      await cp(join(example, dir), join(project, dir), { recursive: true });
-    }
-    const firstReport = await exportProject(project, {
-      frame: ["field-notes/social/launch"],
-      scale: 1,
-    });
-    const secondReport = await exportProject(project, {
-      frame: ["field-notes/social/launch"],
-      scale: 2,
-    });
+    await cp(join(example, "src"), join(project, "src"), { recursive: true });
+    const [firstReport, secondReport] = await Promise.all(
+      [1, 2].map((scale) =>
+        exportProject(project, { frame: ["field-notes/social/launch"], scale }),
+      ),
+    );
     expect(firstReport.errors).toEqual([]);
     expect(secondReport.errors).toEqual([]);
     const [first] = firstReport.files;
     const [second] = secondReport.files;
+    const manifest = JSON.parse(
+      await readFile(join(project, ".designkit-cache/exports.json"), "utf8"),
+    );
+    expect(Object.keys(manifest.files).sort()).toEqual(
+      [first.path, second.path].sort(),
+    );
     expect(
       (await exportProject(project, { frame: ["field-notes/social/missing"] }))
         .errors[0].code,
     ).toBe("UNKNOWN_FRAME");
     expect(
       (await exportProject(project, { frame: ["field-notes/social/launch"] }))
-        .errors[0].message,
-    ).toContain("Output already exists");
+        .files[0].status,
+    ).toBe("cached");
     const png = await readFile(join(project, first.path));
     for (const [bytes, size] of [
       [png, 1080],

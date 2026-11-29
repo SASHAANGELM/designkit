@@ -9,10 +9,10 @@ React · TypeScript · Local-first · MIT License · AI-ready
 ## Start a new design project
 
 ```sh
-npm create @sashaangelm/designkit name-of-your-project
+npm create @sashaangelm/designkit
 ```
 
-This creates a `name-of-your-project` folder, adds the starter files, installs the npm dependencies, and sets up Chromium for image exports.
+Choose a folder name, a setup option, and whether to include sample designs. You can also pass the folder name after the command. The recommended setup installs npm dependencies and Chromium, initializes Git, and makes an initial commit when Git has an author name and email configured.
 
 When setup finishes, enter the project folder and start Studio to preview the starter design.
 
@@ -23,36 +23,38 @@ npm run studio
 
 If your browser stays closed, open the URL printed in the terminal. Press Ctrl+C to stop Studio before running the export command in the same terminal.
 
-The initializer requires Node.js 22.17 or newer and npm. To create only the starter files, append `-- --skip-setup` to the `npm create` command. To try changes from this checkout, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
+The initializer requires Node.js 22.17 or newer and npm. Use `-- --yes` for recommended setup without prompts, `-- --skip-setup` for files only, and `-- --include-samples` to add demo projects. Combine flags after a single `--`. To try changes from this checkout, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
 
 Make social posts, banners, and other graphics with React and CSS, and keep the source in Git. Studio updates as you save your code, and the CLI exports PNG, JPEG, or WebP files. After installing dependencies and Chromium, you can work offline with local fonts and images.
 
 ### Export your first image
 
 ```sh
-npm run export -- --frame field-notes/social/launch --scale 2
+npm run export -- --frame workspace/main/blank --scale 2
 ```
 
-Open `output/field-notes/social/launch@2x.png` to see the result. The starter frame is 1080 × 1080 pixels, so exporting at 2× produces a 2160 × 2160 image. Add `--overwrite` when you're ready to replace that file.
+The blank starter writes `outputs/workspace/main/blank@2x.png` at 2160 × 2160 pixels. If you included samples, try the selector `field-notes/social/launch`.
+
+Run the same export again after editing. Designkit reuses a matching image, or renders a new one if the tracked image is missing or has changed. Use `--force` to render every selected image. Studio uses the same default behavior and reports whether it rendered or reused the image before opening the containing folder. Use `npx designkit export-status --frame workspace/main/blank --json` to check freshness from the terminal without Chromium.
 
 ### Make it your own
 
-With Studio running, open `designs/social.design.tsx` in your editor, change the “Make room for ideas.” headline, and save. The preview updates automatically. Edit `styles/social.css` to change the colors or layout.
+With Studio running, edit `src/designkit.root.tsx` and save to update the preview. With samples enabled, edit the “Make room for ideas.” headline in `src/designs/social.design.tsx` or change the layout in `src/styles/social.css`.
 
-| File or folder        | What goes there                                  |
-| --------------------- | ------------------------------------------------ |
-| `designkit.root.tsx`  | Entry component that declares projects and pages |
-| `designs/`            | Imported page and artwork components             |
-| `styles/`             | CSS for your designs                             |
-| `assets/`             | Local images and fonts                           |
-| `designkit.config.ts` | Workspace settings, such as export defaults      |
-| `output/`             | Generated image files                            |
+| File or folder           | What goes there                                  |
+| ------------------------ | ------------------------------------------------ |
+| `src/designkit.root.tsx` | Entry component that declares projects and pages |
+| `src/designs/`           | Imported page and artwork components             |
+| `src/styles/`            | CSS for your designs                             |
+| `src/assets/`            | Local images and fonts                           |
+| `designkit.config.ts`    | Workspace settings, such as export defaults      |
+| `outputs/`               | Generated image files                            |
 
 Run `npm run list` to find frame IDs and `npm run check` to validate your designs. Add `--format jpeg` or `--format webp` to the export command to change the image format.
 
 ## Add another design
 
-A **project** groups pages, a **page** groups related designs, and a **frame** is a fixed-size canvas you can export as an image. The default component in `designkit.root.tsx` declares the hierarchy. This example shows a complete entry with one project. In the starter, add the new `<Project>` inside its existing `<Root>`.
+A **project** groups pages, a **page** groups related designs, and a **frame** is a fixed-size canvas you can export as an image. The default component in `src/designkit.root.tsx` declares the hierarchy. This example shows a complete entry with one project. In the starter, add the new `<Project>` inside its existing `<Root>`.
 
 ```tsx
 import { Frame, Page, Project, Root } from "@sashaangelm/designkit";
@@ -97,7 +99,20 @@ node ../../packages/designkit/dist/cli.js export --frame field-notes/social/laun
 node ../../packages/designkit/dist/cli.js studio
 ```
 
-The image appears at `examples/basic/output/field-notes/social/launch@2x.png`.
+The image appears at `examples/basic/outputs/field-notes/social/launch@2x.png`.
+
+### Test local Studio changes
+
+Build from the Designkit checkout, then run the built CLI from your design repository. It uses the Designkit SDK from the checkout for preview and export. Your design project's other dependencies should already be installed.
+
+```sh
+cd /path/to/designkit
+pnpm build
+cd /path/to/design-repo
+node /path/to/designkit/packages/designkit/dist/cli.js studio
+```
+
+This workflow requires no npm publish or dependency update in the design repository. After editing Studio itself, rebuild and restart it. Edits to design source still reload in the running Studio. From the Designkit checkout, run `pnpm test tests/studio.test.ts` after building to exercise the UI in Chromium.
 
 ## Add Designkit to an existing React project
 

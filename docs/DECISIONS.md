@@ -81,3 +81,55 @@ Before public release, choose and verify distinct registry names, confirm the co
 
 - Initializer 0.1.1 runs `npm install` and `npm run setup` in the new project after scaffolding. The default gives users a project ready to preview and export. `--skip-setup` keeps file-only scaffolding available. If either command fails, the initializer exits with an error and leaves the project available for a manual retry. Browser setup stays out of npm install lifecycle hooks. The initializer uses the published SDK 0.1.0 without a new SDK release.
 - On macOS arm64, `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (45 tests). Both packages packed, and the initializer passed `npm publish --dry-run --access public`. From the locally installed initializer, `npm create @sashaangelm/designkit` installed the public SDK and downloaded Chromium into an empty browser cache. The generated project passed typecheck and exported a 2160 × 2160 PNG, verified with `sips` and visual inspection. Offline creation with `--skip-setup` produced the starter files without installing dependencies. Hosted platform checks remain pending.
+
+## Studio header navigation
+
+- Header split buttons replace the navigation sidebar. Project opens a list of pages, Page opens the dotted canvas, and Frame shows one artboard or a crop of its nested frame through the shared render route. Studio still starts on the Page canvas. Click empty space in Page to clear the selection. Dragging pans both artwork and grid.
+- The render server resolves the public SDK import to the SDK beside the running CLI so the artwork and renderer share a React context. This lets the built checkout preview and export a design repository with its own installed Designkit version. The design repository's installed version still applies to its own scripts and type checking. [Vite alias configuration](https://vite.dev/config/shared-options.html#resolve-alias)
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (45 tests). The Studio integration tests exercised header navigation, keyboard controls, project page lists, canvas panning and deselection, nested focus and export, source reloads, and mobile layout. The built CLI ran `studio --no-open` from an existing sibling project and rendered its first frame in Chromium. A separate CLI export of `field-notes/social/launch` at 2× produced a 2160 × 2160 PNG, verified with `sips` and visual inspection.
+
+### Project home and export folders
+
+- The wordmark opens the project list. The header shows selectors through the current view. From Page, double-click an artboard or use **Open frame** in the inspector to enter Frame.
+- The header and inspector use the same export form and settings. Studio asks the local export endpoint to open the containing folder after a successful write or a collision with an existing regular image. The endpoint derives the folder from the validated export path. Replacing an existing file requires the inspector checkbox or the CLI's `--overwrite` flag. [Node child process API](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options)
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (45 tests). Browser tests verified navigation, both export triggers, and the folder passed to the opener. A CLI smoke test exported a 2160 × 2160 PNG, edited the design, verified the repeat command failed and preserved the file, and confirmed `--overwrite` regenerated the image. Inspected the updated PNG and verified the macOS launcher argument with a stand-in command.
+
+## Starter layout and export freshness
+
+- New workspaces configure `src/designkit.root.tsx` and `outputs/`. Samples add designs, CSS, fonts, and images under `src/`. Without samples, the starter has one blank frame. Existing root-level entries still work and `init` preserves their layout. The initializer offers recommended setup or files only, and asks about samples. Git uses the user's configured identity for the initial commit.
+- Each successful export saves its settings, dimensions, timestamp, workspace fingerprint, and image checksum in a companion `.designkit.json` file. Studio and `designkit export-status` read this metadata. The fingerprint covers local project files, including CSS, assets, and lockfiles, and excludes the configured outputs, Git internals, and installed dependencies. An unrelated edit can mark other frames stale, and environment or time-dependent rendering is outside the check. This is a freshness signal. Automatic skipping would need a reliable list of all render inputs for each frame. [Node crypto API](https://nodejs.org/api/crypto.html#cryptocreatehashalgorithm-options)
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (46 tests). Packed both npm packages and used `npm create --offline @sashaangelm/designkit` in an interactive terminal to choose files only with samples. Verified recommended setup in a second fresh workspace with npm, Chromium, and an initial Git commit. The packed sample passed typecheck and exported a 2160 × 2160 PNG, which was visually inspected. `export-status` reported `unchanged`, then `stale` after a CSS edit, then `unchanged` after an explicit overwrite.
+
+## Incremental exports
+
+- The workspace now keeps one manifest at `.designkit-cache/exports.json`. Re-exporting a previously recorded image migrates its legacy sidecar. The cache and output folders are excluded from fingerprinting and Studio reloads.
+- The CLI and Studio reuse an image when its workspace fingerprint, effective preset, and image checksum match. Missing and stale tracked files are rendered. `--force` bypasses reuse and permits replacing an untracked regular file. `--overwrite` remains a CLI alias for existing scripts. Each successful output reports `rendered` or `cached`.
+- A repeat request can reuse its saved export plan without launching Chromium. New requests may still need Chromium for discovery. Local input changes can invalidate multiple frames because the fingerprint covers the whole workspace. Use `--force` for time-dependent artwork or other inputs outside the fingerprint. Concurrent manifest writes merge under a short filesystem lock, and the image checksum detects inconsistent image and manifest pairs. [Node filesystem API](https://nodejs.org/api/fs.html)
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (48 tests). Tests covered mixed cached and rendered batches, changed image bytes, concurrent manifest writes, legacy migration, and Studio results. A real 2160 × 2160 export returned `rendered`, then `cached` with Chromium unavailable, then `rendered` after a source edit and again with `--force`. Visually inspected the updated PNG and confirmed the workspace contained one manifest.
+
+## Floating Studio sidebars
+
+- The desktop canvas extends behind two inset, translucent panels with backdrop blur. The left panel lists the current page's frames and supports selecting nested frames without leaving the canvas. The inspector is shown while a frame is selected. On narrow screens, both panels sit in the lower corners so fitted artwork and the zoom controls have space above them. [CSS backdrop filter](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/backdrop-filter)
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (48 tests). Studio tests covered frame and nested-frame selection, inspector dismissal, desktop panel insets and blur, narrow-width fit, and real Studio export. Inspected desktop and mobile previews and a 2160 × 2160 CLI export.
+
+## Studio export scope
+
+- The header exports the current view using configured presets and reports rendered and reused images. The inspector exports the selected frame with its chosen settings, and the adjacent copy button copies the corresponding CLI command. The inspector combines export results and freshness into one row per output. Project entry paths remain available in diagnostics and CLI metadata.
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (48 tests). Browser tests covered all four header scopes, valid and invalid export requests, copied commands, and single-line output paths. Visually inspected a 2160 × 2160 PNG from a page export.
+
+## Studio frame selection and wordmark
+
+- Frame labels and artwork select frames on the Page canvas. Shift, Ctrl, or Command adds or removes a frame, including entries in the Frames panel. The current Page URL records the selection. The inspector exports the selected group through the same pipeline as repeated CLI `--frame` arguments and copies that command. The zoom percentage opens presets and a fit action for the current selection.
+- The header uses the cursor and spark geometry from the supplied Studio logo, with light foreground colors for the dark header and locally packaged Space Grotesk 300 and 700 fonts. The font license is included in the package notices.
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (49 tests). The Studio test covered loading both wordmark fonts, additive mouse and keyboard selection, selection after a reload, copied CLI arguments, exporting only the selected frames, and resetting to 100%. A real repeat-`--frame` CLI command produced 2160 × 2160 and 2400 × 1260 images. Visually inspected the first image and the updated wordmark in Chromium.
+
+## Studio frame focus and breadcrumbs
+
+- Selecting a single frame on the Page canvas eases the camera to the frame's fitted position and zoom. Modified clicks keep the current camera for multi-selection. Reduced-motion mode fits instantly, and manual pan or zoom interrupts the animation. Double-clicking a Frames sidebar entry opens its focused view.
+- The header uses borderless breadcrumbs with slash separators and inset dropdown buttons. The smaller gray Studio label and added gap separate the wordmark from navigation.
+- On macOS arm64, `pnpm build`, `pnpm lint`, `pnpm typecheck`, and `pnpm test` passed (49 tests). Browser tests verified the animation, reduced motion, multi-selection, sidebar double-click, and breadcrumb geometry. Inspected the header in Chromium and a 2160 × 2160 CLI export.
+
+## Page opening layout and selector copy
+
+- Page view centers the frame group at 100% when it fits in the available canvas. Larger groups retain the top-left fit. The inspector copies the full selector for a single selected frame.
+- On macOS arm64, `pnpm build`, `pnpm lint`, `pnpm typecheck`, and `pnpm test` passed (50 tests). Chromium tests covered a small single frame, a fitting group, an oversized group, and the copied selector. The sample-based export and discovery assertions accommodate the extra newsletter frame in the local example. Visually inspected a 2160 × 2160 CLI export.

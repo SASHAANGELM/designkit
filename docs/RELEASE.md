@@ -17,7 +17,7 @@ initializer="$packs/sashaangelm-create-designkit-$create_version.tgz"
 pnpm --dir packages/designkit pack --pack-destination "$packs"
 pnpm --dir packages/create-designkit pack --pack-destination "$packs"
 npm install --prefix "$packs/tools" "$sdk" "$initializer"
-(cd "$packs/tools" && npm create --offline @sashaangelm/designkit "$packs/my-designs" -- --skip-setup)
+(cd "$packs/tools" && npm create --offline @sashaangelm/designkit "$packs/my-designs" -- --skip-setup --include-samples)
 cd "$packs/my-designs"
 npm install "$sdk"
 npm run setup
@@ -27,12 +27,12 @@ npm run check
 npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
-Open `output/field-notes/social/launch@2x.png` to inspect the 2160 × 2160 starter export. The parent directory in `$packs` contains the two tarballs and the project.
+Open `outputs/field-notes/social/launch@2x.png` to inspect the 2160 × 2160 starter export. The parent directory in `$packs` contains the two tarballs and the project.
 
 If the SDK version is already public, run the packed initializer with automatic setup in a fresh directory.
 
 ```sh
-(cd "$packs/tools" && npm create @sashaangelm/designkit "$packs/auto-setup")
+(cd "$packs/tools" && npm create @sashaangelm/designkit "$packs/auto-setup" -- --yes --include-samples)
 (cd "$packs/auto-setup" && npm run export -- --frame field-notes/social/launch --scale 2)
 ```
 
@@ -84,9 +84,9 @@ npm view "@sashaangelm/create-designkit@$create_version" version --registry "$re
 
 ```sh
 cd "$(mktemp -d)"
-npm create "@sashaangelm/designkit@$create_version" my-designs
+npm create "@sashaangelm/designkit@$create_version" my-designs -- --yes --include-samples
 cd my-designs
 npm run export -- --frame field-notes/social/launch --scale 2
 ```
 
-The image is at `output/field-notes/social/launch@2x.png`.
+The image is at `outputs/field-notes/social/launch@2x.png`.

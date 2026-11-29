@@ -1,21 +1,13 @@
 # My designs
 
-Node 22.17 or newer is required. Install dependencies and run the browser setup once. The sample uses a bundled font and SVG and can render offline after setup.
+Use Node 22.17 or newer. If you chose files only, run `npm install` and `npm run setup` once.
 
 ```sh
-npm install
-npm run setup
-```
-
-```sh
-npm run list -- --json
-npm run check
-npm run export -- --frame field-notes/social/launch --scale 2
 npm run studio
+npm run list -- --json
+npm run export -- --scale 2
 ```
 
-The export command creates `output/field-notes/social/launch@2x.png` at 2160 × 2160 pixels. Pass `--overwrite` to replace an existing export. Press Ctrl+C to stop Studio.
+Design files live under `src/`. Open `src/designkit.root.tsx` to add projects and pages. If you included the samples, edit `src/designs/social.design.tsx` and `src/styles/social.css`. The samples include local assets and license notices in `src/assets/`.
 
-Edit `designs/social.design.tsx` and `styles/social.css` to customize the sample. Open `designkit.root.tsx` to add projects and pages, or import page components from other files. Use `npm run typecheck` to check TypeScript.
-
-The starter files and font have separate license notices in [assets](assets/README.md).
+Images go in `outputs/`. Designkit records export metadata in `.designkit-cache/exports.json` and reuses matching images on later exports. Use `--force` to render again regardless of freshness. The Studio inspector shows freshness for the selected frame. Use `npx designkit export-status --frame <selector> --json` to check from the terminal.

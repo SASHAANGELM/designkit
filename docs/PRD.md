@@ -19,9 +19,9 @@ An MIT-licensed, local-first, agent-first design-as-code framework. Create visua
 
 ## Primary flow
 
-1. `npm create @sashaangelm/designkit@latest my-designs` scaffolds a project, installs npm dependencies, and provisions pinned Chromium.
+1. `npm create @sashaangelm/designkit` asks for a project folder, setup mode, and optional samples. Recommended setup installs dependencies and Chromium, initializes Git, and makes an initial commit when Git has an author identity.
 2. Use `-- --skip-setup` to scaffold the files and install dependencies and Chromium later.
-3. Agent or human declares projects, pages and frames in the app rooted at `designkit.root.tsx` and imports reusable components and local assets.
+3. Agent or human declares projects, pages and frames in the app rooted at `src/designkit.root.tsx` in new starters and imports reusable components and local assets.
 4. Optional `npm run studio` opens local read-only preview; changes update through HMR.
 5. `npx designkit list --json` discovers project/page/frame IDs; `npx designkit check` validates the project; `npx designkit export --frame field-notes/social/launch` writes image files.
 6. User consumes artifacts elsewhere. No upload or publishing integration.

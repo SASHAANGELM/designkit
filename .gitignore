@@ -1,6 +1,8 @@
 node_modules/
 dist/
 output/
+outputs/
+.designkit-cache/
 coverage/
 *.tgz
 .DS_Store

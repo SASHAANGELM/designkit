@@ -13,6 +13,7 @@ export interface ExportOptions extends Selection {
   scale?: number;
   quality?: number;
   transparent?: boolean;
+  force?: boolean;
   overwrite?: boolean;
 }
 

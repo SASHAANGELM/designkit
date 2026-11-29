@@ -1,12 +1,23 @@
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { rm } from "node:fs/promises";
 import type { Browser } from "playwright";
 import sharp from "sharp";
 import { createContext, launchBrowser, readState } from "./browser.js";
-import type { ExportPreset } from "./definitions.js";
-import { outputPath, writeOutput } from "./output.js";
+import {
+  exportFilename,
+  fileHash,
+  legacyExportRecord,
+  loadExportManifest,
+  presetKey,
+  projectFingerprint,
+  saveExportManifest,
+} from "./export-metadata.js";
+import type { ExportPlan, ExportRecord } from "./export-metadata.js";
+import { OutputExistsError, outputPath, writeOutput } from "./output.js";
 import { resolvePreset, validateSelection } from "./selection.js";
 import type { ExportOptions } from "./selection.js";
 import { startServer } from "./server.js";
+import { loadProject } from "./project.js";
 import type {
   Diagnostic,
   NestedInfo,
@@ -26,10 +37,7 @@ interface Artboard {
 interface Target extends Artboard {
   nested?: NestedInfo;
 }
-interface Job extends Target {
-  preset: ExportPreset;
-  path: string;
-}
+type Job = ExportPlan["jobs"][number];
 export interface ExportedFile {
   selector: string;
   path: string;
@@ -37,10 +45,12 @@ export interface ExportedFile {
   height: number;
   format: string;
   scale: number;
+  status: "rendered" | "cached";
 }
 export interface ExportReport {
   files: ExportedFile[];
-  errors: Diagnostic[];
+  errors: (Diagnostic & { existingPath?: string })[];
+  warnings?: string[];
 }
 
 const diagnostic = (
@@ -93,8 +103,8 @@ async function mapConcurrent<T, R>(
 
 export function renderUrl(
   origin: string,
-  page: PageInfo,
-  frame: RootInfo,
+  page: Pick<PageInfo, "projectId" | "id">,
+  frame: Pick<RootInfo, "id">,
   capture = false,
 ) {
   const url = new URL(
@@ -118,7 +128,7 @@ async function registry(runtime: Runtime) {
   }
 }
 
-function checkArea(root: RootInfo, scale: number) {
+function checkArea(root: Pick<RootInfo, "width" | "height">, scale: number) {
   const width = Math.round(root.width * scale);
   const height = Math.round(root.height * scale);
   if (
@@ -138,7 +148,10 @@ function checkArea(root: RootInfo, scale: number) {
 
 async function withFrame<T>(
   runtime: Runtime,
-  target: Artboard,
+  target: {
+    page: Pick<PageInfo, "projectId" | "id">;
+    root: Pick<RootInfo, "id" | "width" | "height">;
+  },
   scale: number,
   run: (frame: Awaited<ReturnType<typeof readState>>) => Promise<T>,
 ) {
@@ -303,10 +316,9 @@ function planJobs(
   errors: Diagnostic[],
 ) {
   const override = resolvePreset(options, config.export);
-  const jobs: Job[] = [];
-  const paths = new Map<string, number>();
+  const jobs = new Map<string, Job[]>();
   for (const target of targets) {
-    const { root, nested } = target;
+    const { root, nested, selector, page } = target;
     const configured = (nested ?? root).exports;
     for (const preset of override
       ? [override]
@@ -317,31 +329,28 @@ function planJobs(
         errors.push(diagnostic("NESTED_BOUNDS", nested.exportError, target));
         continue;
       }
-      const suffix = preset.scale === 1 ? "" : `@${preset.scale}x`;
-      const path =
-        join(config.output, ...target.selector.split("/")) +
-        suffix +
-        "." +
-        preset.format;
-      const key = path.toLowerCase();
-      paths.set(key, (paths.get(key) ?? 0) + 1);
-      jobs.push({ ...target, path, preset });
+      const path = exportFilename(config, selector, preset).toLowerCase();
+      const job = {
+        selector,
+        source: page.source,
+        width: root.width,
+        height: root.height,
+        preset,
+      };
+      const matching = jobs.get(path);
+      if (matching) matching.push(job);
+      else jobs.set(path, [job]);
     }
   }
-  const collisions = new Set<string>();
-  return jobs.filter((job) => {
-    const key = job.path.toLowerCase();
-    if (paths.get(key) === 1) return true;
-    if (!collisions.has(key))
-      errors.push(
-        diagnostic(
-          "OUTPUT_COLLISION",
-          `Multiple exports resolve to ${job.path}`,
-          job,
-        ),
-      );
-    collisions.add(key);
-    return false;
+  return [...jobs.values()].flatMap(([job, ...duplicates]) => {
+    if (!duplicates.length) return [job];
+    errors.push({
+      code: "OUTPUT_COLLISION",
+      message: `Multiple exports resolve to ${exportFilename(config, job.selector, job.preset)}`,
+      selector: job.selector,
+      source: job.source,
+    });
+    return [];
   });
 }
 
@@ -352,10 +361,16 @@ async function capture(runtime: Runtime, job: Job) {
     quality = 95,
     transparent = format !== "jpeg",
   } = job.preset;
-  return withFrame(runtime, job, scale, async ({ page, state }) => {
-    const bounds =
-      job.nested && state.nested?.find(({ id }) => id === job.nested?.id);
-    if (job.nested && !bounds)
+  const [projectId, pageId, rootId, nestedId] = job.selector.split("/");
+  const target = {
+    page: { projectId, id: pageId },
+    root: { id: rootId, width: job.width, height: job.height },
+  };
+  return withFrame(runtime, target, scale, async ({ page, state }) => {
+    const bounds = nestedId
+      ? state.nested?.find(({ id }) => id === nestedId)
+      : undefined;
+    if (nestedId && !bounds)
       throw new Error("Nested frame disappeared at capture scale.");
     if (bounds?.exportError) throw new Error(bounds.exportError);
     const png = await page.screenshot({
@@ -397,13 +412,174 @@ export async function exportProject(
   project: string,
   options: ExportOptions,
   existing?: Session,
-  config?: Runtime["config"],
+  config = existing?.config,
 ): Promise<ExportReport> {
   validateSelection(options);
+  const settings = config ?? (await loadProject(project));
+  const { root } = settings;
+  const [inputs, manifest] = await Promise.all([
+    projectFingerprint(settings),
+    loadExportManifest(settings),
+  ]);
+  const override = resolvePreset(options, settings.export);
+  const key = JSON.stringify([
+    settings.output,
+    options.project,
+    options.page,
+    options.frame?.length ? options.frame : null,
+    override && presetKey(override),
+  ]);
+  const saved = manifest.plans[key];
+  const report: ExportReport = { files: [], errors: [] };
+  const force = options.force || options.overwrite;
+
+  async function runJobs(jobs: Job[], runtime?: Runtime, savePlan = false) {
+    const successful = new Map<string, ExportedFile>();
+    const pending: {
+      job: Job;
+      name: string;
+      absolute: string;
+      replace: boolean;
+      legacy: boolean;
+    }[] = [];
+    for (const job of jobs) {
+      const { selector, preset, source } = job;
+      const name = exportFilename(settings, selector, preset);
+      try {
+        checkArea(job, preset.scale);
+        const absolute = await outputPath(root, name, true);
+        const cached = manifest.files[name];
+        const tracked =
+          cached?.selector === selector && cached.path === name
+            ? cached
+            : undefined;
+        const legacy =
+          !tracked && (await legacyExportRecord(absolute, name, selector));
+        if (
+          !force &&
+          inputs &&
+          tracked?.inputs === inputs &&
+          presetKey(tracked.preset) === presetKey(preset) &&
+          (await fileHash(absolute).catch(() => undefined)) === tracked.image
+        ) {
+          successful.set(name, {
+            selector,
+            path: name,
+            width: tracked.width,
+            height: tracked.height,
+            format: preset.format,
+            scale: preset.scale,
+            status: "cached",
+          });
+          continue;
+        }
+        const replace = Boolean(force || tracked || legacy);
+        if (!replace) await outputPath(root, name);
+        pending.push({ job, name, absolute, replace, legacy: Boolean(legacy) });
+      } catch (error) {
+        report.errors.push({
+          ...diagnostic("OUTPUT_PREFLIGHT", error),
+          selector,
+          source,
+          ...(error instanceof OutputExistsError ? { existingPath: name } : {}),
+        });
+      }
+    }
+
+    const records: ExportRecord[] = [];
+    const migrated: string[] = [];
+    async function render(runtime: Runtime) {
+      const outcomes = await mapConcurrent(
+        pending,
+        settings.concurrency,
+        async ({ job, name, absolute, replace, legacy }) => {
+          try {
+            const { buffer, width, height } = await capture(runtime, job);
+            const checked = await outputPath(root, name, replace);
+            if (checked !== absolute)
+              throw new Error("Output path changed during capture.");
+            await writeOutput(absolute, buffer, replace);
+            const record: ExportRecord = {
+              selector: job.selector,
+              path: name,
+              width,
+              height,
+              preset: job.preset,
+              inputs: null,
+              image: createHash("sha256").update(buffer).digest("hex"),
+              exportedAt: new Date().toISOString(),
+            };
+            return {
+              record,
+              sidecar: legacy ? absolute + ".designkit.json" : undefined,
+            };
+          } catch (error) {
+            return {
+              error: {
+                ...diagnostic("CAPTURE_FAILED", error),
+                selector: job.selector,
+                source: job.source,
+              },
+            };
+          }
+        },
+      );
+      for (const { record, sidecar, error } of outcomes) {
+        if (error) report.errors.push(error);
+        if (!record) continue;
+        records.push(record);
+        if (sidecar) migrated.push(sidecar);
+        const { path, selector, width, height, preset } = record;
+        successful.set(path, {
+          path,
+          selector,
+          width,
+          height,
+          format: preset.format,
+          scale: preset.scale,
+          status: "rendered",
+        });
+      }
+    }
+
+    if (pending.length) {
+      if (runtime) await render(runtime);
+      else await withRuntime(project, render, existing, settings);
+    }
+    report.files = jobs.flatMap((job) => {
+      const file = successful.get(
+        exportFilename(settings, job.selector, job.preset),
+      );
+      return file ? [file] : [];
+    });
+    if (records.length || savePlan) {
+      const stable =
+        inputs && inputs === (await projectFingerprint(settings))
+          ? inputs
+          : undefined;
+      for (const record of records) record.inputs = stable ?? null;
+      try {
+        await saveExportManifest(
+          settings,
+          records,
+          stable && savePlan
+            ? { key, plan: { inputs: stable, jobs } }
+            : undefined,
+        );
+        await Promise.all(migrated.map((path) => rm(path, { force: true })));
+      } catch (error) {
+        report.warnings = [
+          `Could not update export cache: ${error instanceof Error ? error.message : String(error)}`,
+        ];
+      }
+    }
+    return report;
+  }
+
+  if (!force && inputs && saved?.inputs === inputs) return runJobs(saved.jobs);
   return withRuntime(
     project,
     async (runtime) => {
-      const report: ExportReport = { files: [], errors: [] };
       const discovered = await registry(runtime);
       report.errors.push(...discovered.errors);
       const frames = selectedArtboards(
@@ -424,59 +600,14 @@ export async function exportProject(
             "No artboards found. Add a <Frame> inside a <Page> in the DesignKit entry.",
         });
       }
-      const jobs = planJobs(targets, options, runtime.config, report.errors);
-      const prepared: { job: Job; path: string }[] = [];
-      for (const job of jobs) {
-        try {
-          checkArea(job.root, job.preset.scale);
-          prepared.push({
-            job,
-            path: await outputPath(
-              runtime.config.root,
-              job.path,
-              options.overwrite,
-            ),
-          });
-        } catch (error) {
-          report.errors.push(diagnostic("OUTPUT_PREFLIGHT", error, job));
-        }
-      }
-      for (const result of await mapConcurrent(
-        prepared,
-        runtime.config.concurrency,
-        async ({ job, path }) => {
-          try {
-            const { buffer, width, height } = await capture(runtime, job);
-            const checked = await outputPath(
-              runtime.config.root,
-              job.path,
-              options.overwrite,
-            );
-            if (checked !== path)
-              throw new Error("Output path changed during capture.");
-            await writeOutput(path, buffer, options.overwrite ?? false);
-            const { selector, preset } = job;
-            return {
-              file: {
-                selector,
-                path: job.path.replaceAll("\\", "/"),
-                width,
-                height,
-                format: preset.format,
-                scale: preset.scale,
-              },
-            };
-          } catch (error) {
-            return { error: diagnostic("CAPTURE_FAILED", error, job) };
-          }
-        },
-      )) {
-        if (result.file) report.files.push(result.file);
-        else report.errors.push(result.error);
-      }
-      return report;
+      const jobs = planJobs(targets, options, settings, report.errors);
+      return runJobs(
+        jobs,
+        runtime,
+        Boolean(inputs && jobs.length && !report.errors.length),
+      );
     },
     existing,
-    config,
+    settings,
   );
 }

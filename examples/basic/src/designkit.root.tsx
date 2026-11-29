@@ -23,6 +23,20 @@ export default function App() {
               Our next issue is out.
             </Stack>
           </Frame>
+          <Frame
+            id="banner2"
+            name="Newsletter banner"
+            width={1200}
+            height={630}
+            background="#132b24"
+          >
+            <Stack
+              padding={72}
+              style={{ color: "#e9ffc2", font: "700 96px system-ui" }}
+            >
+              Our next issue is out.
+            </Stack>
+          </Frame>
         </Page>
       </Project>
     </Root>

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { launchBrowser, setupBrowser } from "./browser.js";
+import { readExportStatus } from "./export-metadata.js";
 import { exportProject, inspectProject } from "./exporter.js";
 import { loadProject } from "./project.js";
 import type { Diagnostic } from "./render-types.js";
@@ -187,7 +188,8 @@ program
   .option("--quality <quality>", "JPEG or WebP quality", numeric)
   .option("--transparent", "Preserve alpha for PNG/WebP")
   .option("--no-transparent", "Composite against white")
-  .option("--overwrite", "Replace existing exports")
+  .option("--force", "Render again even when an existing export can be reused")
+  .addOption(new Option("--overwrite").hideHelp())
   .option("--json", "Output a JSON report")
   .action(async (options: ExportOptions) => {
     const project = process.cwd();
@@ -221,10 +223,45 @@ program
       return;
     }
     const result = await exportProject(project, options, undefined, config);
-    if (!json)
+    if (!json) {
       for (const file of result.files)
-        console.log(`${file.path} (${file.width}×${file.height})`);
+        console.log(
+          `${file.status === "cached" ? "Cached" : "Rendered"} ${file.path} (${file.width}×${file.height})`,
+        );
+      for (const warning of result.warnings ?? []) console.warn(warning);
+    }
     report("export", result);
+  });
+
+program
+  .command("export-status")
+  .description("Check whether an export's project files have changed")
+  .requiredOption(
+    "--frame <selector>",
+    "A project/page/frame or nested selector",
+  )
+  .option("--json", "Print a JSON report")
+  .action(async ({ frame }: { frame: string }) => {
+    try {
+      validateSelection({ frame: [frame] });
+    } catch (error) {
+      report(
+        "export-status",
+        { errors: [{ code: "INVALID_USAGE", message: String(error) }] },
+        2,
+      );
+      return;
+    }
+    const exports = await readExportStatus(
+      await loadProject(process.cwd()),
+      frame,
+    );
+    if (!json) {
+      if (!exports.length) console.log("No exports found.");
+      for (const { path, status } of exports) console.log(`${status}: ${path}`);
+    }
+    const result = { errors: [], exports };
+    report("export-status", result);
   });
 
 try {

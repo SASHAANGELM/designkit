@@ -34,7 +34,10 @@ async function ensureParent(root: string, destination: string) {
 
 export async function scaffoldProject(
   target: string,
-  { mode }: { mode: "create" | "init" },
+  {
+    mode,
+    includeSamples = mode === "init",
+  }: { mode: "create" | "init"; includeSamples?: boolean },
 ): Promise<ScaffoldResult> {
   const destination = resolve(target);
   const existing = await entry(destination);
@@ -51,6 +54,8 @@ export async function scaffoldProject(
     throw new Error(`Expected a project directory: ${destination}`);
   }
   const root = await realpath(destination);
+  const legacyEntry =
+    mode === "init" && (await entry(join(root, "designkit.root.tsx")));
   const result: ScaffoldResult = { root, created: [], skipped: [] };
   const entries = await readdir(template, {
     withFileTypes: true,
@@ -64,7 +69,22 @@ export async function scaffoldProject(
     .sort();
 
   for (const source of sources) {
-    const name = source === "gitignore.txt" ? ".gitignore" : source;
+    const sample = source.startsWith("samples/");
+    const name = sample
+      ? source.slice("samples/".length)
+      : source === "gitignore.txt"
+        ? ".gitignore"
+        : source;
+    if (
+      (sample && !includeSamples) ||
+      (includeSamples && source === "src/designkit.root.tsx")
+    )
+      continue;
+    if (
+      legacyEntry &&
+      (name.startsWith("src/") || name === "designkit.config.ts")
+    )
+      continue;
     const path = join(root, name);
     if (!(await ensureParent(root, path)) || (await entry(path))) {
       result.skipped.push(name);

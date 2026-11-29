@@ -1,31 +1,47 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { launchBrowser } from "../packages/designkit/dist/browser.js";
 import { exportProject } from "../packages/designkit/dist/exporter.js";
 import { startStudio } from "../packages/designkit/dist/studio-server.js";
 
+const sdk = fileURLToPath(new URL("../packages/designkit", import.meta.url));
 const example = fileURLToPath(new URL("../examples/basic", import.meta.url));
 
 async function withStudio(
-  run: (info: { project: string; origin: string }) => Promise<void>,
+  run: (info: {
+    project: string;
+    origin: string;
+    opened: string[];
+  }) => Promise<void>,
 ) {
   const project = await mkdtemp(join(example, ".studio-test-"));
   try {
-    for (const directory of [
-      "designkit.root.tsx",
-      "designs",
-      "styles",
-      "assets",
-    ]) {
-      await cp(join(example, directory), join(project, directory), {
-        recursive: true,
-      });
-    }
-    const { server, origin } = await startStudio(project);
+    await cp(join(example, "src"), join(project, "src"), { recursive: true });
+    // Simulate a design repository with its own installed SDK copy.
+    const installed = join(project, "node_modules/@sashaangelm/designkit");
+    await mkdir(installed, { recursive: true });
+    await cp(join(sdk, "package.json"), join(installed, "package.json"));
+    await cp(join(sdk, "dist"), join(installed, "dist"), { recursive: true });
+    const opened: string[] = [];
+    const { server, origin } = await startStudio(
+      project,
+      undefined,
+      async (folder) => {
+        opened.push(folder);
+      },
+    );
     try {
-      await run({ project, origin });
+      await run({ project, origin, opened });
     } finally {
       await server.close();
     }
@@ -35,8 +51,8 @@ async function withStudio(
 }
 
 test("protects Studio exports and matches the headless CLI pipeline", async () => {
-  await withStudio(async ({ project, origin }) => {
-    const sourcePath = join(project, "designs/social.design.tsx");
+  await withStudio(async ({ project, origin, opened }) => {
+    const sourcePath = join(project, "src/designs/social.design.tsx");
     const source = await readFile(sourcePath, "utf8");
     const html = await (await fetch(origin)).text();
     const token = html.match(
@@ -83,25 +99,60 @@ test("protects Studio exports and matches the headless CLI pipeline", async () =
     expect((await request({ selector: "../outside" })).status).toBe(400);
     expect((await request({ selector: "x".repeat(10_000) })).status).toBe(413);
 
-    const response = await request({ selector: "field-notes/social/launch" });
+    expect((await request({ all: true, project: "field-notes" })).status).toBe(
+      400,
+    );
+    expect((await request({ project: "../other" })).status).toBe(400);
+    expect((await request({ page: "field-notes/../outside" })).status).toBe(
+      400,
+    );
+    expect((await request({})).status).toBe(400);
+
+    const selection = { selector: "field-notes/social/launch", reveal: true };
+    expect(opened).toEqual([]);
+    const response = await request(selection);
     const studio = await response.json();
     expect(response.status, JSON.stringify(studio)).toBe(200);
     expect(studio.errors).toEqual([]);
+    expect(studio.files[0].status).toBe("rendered");
     const image = join(project, "output/field-notes/social/launch.png");
     const bytes = await readFile(image);
+    const folder = await realpath(dirname(image));
+    expect(opened).toEqual([folder]);
+    const repeated = await request(selection);
+    expect(repeated.status).toBe(200);
+    expect((await repeated.json()).files[0].status).toBe("cached");
+    expect(opened).toEqual([folder, folder]);
+    expect(await readFile(image)).toEqual(bytes);
+
+    await rm(image);
+    await mkdir(image);
+    const nonFile = await request(selection);
+    expect(nonFile.status).toBe(422);
+    expect((await nonFile.json()).errors[0].existingPath).toBeUndefined();
+    expect(opened).toHaveLength(2);
+    await rm(image, { recursive: true });
     const cli = await exportProject(project, {
       frame: ["field-notes/social/launch"],
-      overwrite: true,
+      force: true,
     });
     expect(cli.errors).toEqual([]);
     expect(await readFile(image)).toEqual(bytes);
     expect(await readFile(sourcePath, "utf8")).toBe(source);
+
+    await writeFile(sourcePath, source.replace("Make room", "Make space"));
+    const changed = await exportProject(project, {
+      frame: [selection.selector],
+    });
+    expect(changed.files[0].status).toBe("rendered");
+    expect(changed.errors).toEqual([]);
+    expect(await readFile(image)).not.toEqual(bytes);
   });
 }, 30_000);
 
-test("lays out the Studio workspace and opens export settings from the header", async () => {
-  await withStudio(async ({ project, origin }) => {
-    const sourcePath = join(project, "designs/social.design.tsx");
+test("lays out the Studio workspace and exports from the header", async () => {
+  await withStudio(async ({ project, origin, opened }) => {
+    const sourcePath = join(project, "src/designs/social.design.tsx");
     const source = await readFile(sourcePath, "utf8");
     await writeFile(
       sourcePath,
@@ -116,10 +167,26 @@ test("lays out the Studio workspace and opens export settings from the header", 
       const page = await browser.newPage({
         viewport: { width: 800, height: 540 },
       });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: (text: string) => {
+              sessionStorage.setItem("copiedCommand", text);
+              return Promise.resolve();
+            },
+          },
+        });
+      });
       await page.goto(origin);
       const header = page.getByRole("banner");
-      const navigation = page.getByRole("navigation");
+      const navigation = page.getByRole("navigation", {
+        name: "Design navigation",
+      });
       const workspace = page.getByRole("main");
+      const frameList = page.getByRole("navigation", {
+        name: "Frames",
+        exact: true,
+      });
       const inspector = page.getByRole("complementary", { name: "Inspector" });
       const launch = page.getByText("Launch post · 1080 × 1080", {
         exact: true,
@@ -131,39 +198,267 @@ test("lays out the Studio workspace and opens export settings from the header", 
       const navBox = (await navigation.boundingBox())!;
       const workspaceBox = (await workspace.boundingBox())!;
       const inspectorBox = (await inspector.boundingBox())!;
+      const framesBox = (await frameList.boundingBox())!;
+      expect(
+        await frameList
+          .getByRole("button", { name: "Launch post", exact: true })
+          .getAttribute("aria-current"),
+      ).toBe("true");
+      await frameList
+        .getByRole("button", { name: "Banner", exact: true })
+        .waitFor();
+      expect(
+        await frameList
+          .getByRole("button", { name: "Field Notes", exact: true })
+          .count(),
+      ).toBe(0);
+      expect(
+        await frameList
+          .getByRole("button", { name: "Social Media", exact: true })
+          .count(),
+      ).toBe(0);
       expect(workspaceBox.y).toBe(headerBox.y + headerBox.height);
       expect(
         await header.evaluate(
           (node) => getComputedStyle(node).borderBottomWidth,
         ),
       ).toBe("0px");
-      expect(workspaceBox.x).toBe(navBox.x + navBox.width);
-      expect(workspaceBox.x + workspaceBox.width).toBe(inspectorBox.x);
+      expect(navBox.y).toBeGreaterThanOrEqual(headerBox.y);
+      expect(navBox.y + navBox.height).toBeLessThan(workspaceBox.y);
+      expect(workspaceBox.x).toBe(0);
+      expect(framesBox.x).toBeGreaterThan(workspaceBox.x);
+      expect(inspectorBox.x + inspectorBox.width).toBeLessThan(
+        workspaceBox.x + workspaceBox.width,
+      );
+      for (const sidebar of [framesBox, inspectorBox]) {
+        expect(sidebar.y).toBeGreaterThan(workspaceBox.y);
+        expect(sidebar.y + sidebar.height).toBeLessThan(
+          workspaceBox.y + workspaceBox.height,
+        );
+      }
+      for (const sidebar of [frameList, inspector]) {
+        const styles = await sidebar.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return {
+            background: style.backgroundColor,
+            blur: style.backdropFilter,
+          };
+        });
+        expect(styles.blur).toMatch(/^blur\(/);
+        expect(styles.background).toMatch(/^rgba\(/);
+      }
 
       const launchBox = (await launch.boundingBox())!;
       const bannerBox = (await banner.boundingBox())!;
       expect(launchBox.y).toBeCloseTo(bannerBox.y);
-      expect(launchBox.x).toBeGreaterThan(workspaceBox.x);
+      expect(launchBox.x).toBeGreaterThan(framesBox.x + framesBox.width);
       expect(bannerBox.x).toBeGreaterThan(launchBox.x + launchBox.width);
       expect(bannerBox.x + bannerBox.width).toBeLessThan(inspectorBox.x);
 
-      await header.getByRole("button", { name: "Export" }).press("Enter");
-      const format = inspector.getByRole("combobox", { name: "Format" });
+      const dismiss = header.getByRole("button", {
+        name: "Dismiss export result",
+      });
+      async function exportScope(label: string, summary: string | RegExp) {
+        await header.getByRole("button", { name: label, exact: true }).click();
+        await header
+          .getByRole("status")
+          .getByText(summary, { exact: true })
+          .waitFor();
+        await dismiss.click();
+      }
+      const exportPath = "output/field-notes/social/launch.png";
+      const exportPathRow = inspector.getByText(exportPath, { exact: true });
+      await exportScope("Export page", "2 rendered · 0 reused");
+      await exportPathRow.waitFor();
+      const folder = await realpath(join(project, dirname(exportPath)));
+      expect(opened).toEqual([folder]);
+      await exportScope("Export page", "0 rendered · 2 reused");
+      expect(opened).toEqual([folder, folder]);
+
       expect(
-        await format.evaluate((node) => node === document.activeElement),
+        await inspector
+          .getByRole("heading", { name: "Source", exact: true })
+          .count(),
+      ).toBe(0);
+      const copy = inspector.getByRole("button", { name: "Copy CLI command" });
+      await copy.hover();
+      await inspector
+        .getByRole("tooltip")
+        .getByText("Copy the CLI command for this export")
+        .waitFor();
+      await copy.click();
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("copiedCommand")),
+      ).toBe("npx designkit export --frame field-notes/social/launch");
+      const format = inspector.getByLabel("Format");
+      await format.selectOption("webp");
+      await inspector.getByLabel("Scale").selectOption("2");
+      await copy.press("Enter");
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("copiedCommand")),
+      ).toBe(
+        "npx designkit export --frame field-notes/social/launch --format webp --scale 2",
+      );
+      await format.selectOption("");
+      await inspector
+        .getByRole("button", { name: "Export selected", exact: true })
+        .click();
+      await inspector
+        .getByText("Reused existing export", { exact: true })
+        .waitFor();
+      expect(await exportPathRow.count()).toBe(1);
+      expect(await exportPathRow.getAttribute("title")).toBe(exportPath);
+      expect(
+        await exportPathRow.evaluate(
+          (node) => getComputedStyle(node).whiteSpace,
+        ),
+      ).toBe("nowrap");
+      expect(opened).toEqual([folder, folder, folder]);
+
+      const canvas = page.getByRole("region", { name: /^Design canvas/ });
+      const artboards = canvas.locator("[data-artboard]");
+      const active = canvas.locator(".is-active");
+      const background = () =>
+        canvas.evaluate((node) =>
+          getComputedStyle(node).backgroundPosition.split(" ").map(parseFloat),
+        );
+      const [x, y] = await background();
+      const blankX = workspaceBox.x + 8;
+      const blankY = workspaceBox.y + 12;
+      await page.mouse.move(blankX, blankY);
+      await page.mouse.down();
+      await page.mouse.move(blankX + 43, blankY + 36, { steps: 4 });
+      await page.mouse.up();
+      expect(await background()).toEqual([x + 43, y + 36]);
+      expect((await launch.boundingBox())!.x).toBeCloseTo(launchBox.x + 43);
+      expect(await active.count()).toBe(1);
+      expect(
+        await canvas.evaluate((node) => getComputedStyle(node).outlineStyle),
+      ).toBe("none");
+
+      await page.mouse.click(blankX, blankY);
+      expect(await active.count()).toBe(0);
+      await inspector.waitFor({ state: "detached" });
+      await frameList.waitFor();
+      expect(
+        await header
+          .getByRole("button", { name: "Export page", exact: true })
+          .isEnabled(),
       ).toBe(true);
+      await page.reload();
+      await banner.waitFor();
+      expect(await active.count()).toBe(0);
+
+      expect(
+        await navigation.getByRole("button", { name: "Switch frame" }).count(),
+      ).toBe(0);
+      await frameList
+        .getByRole("button", { name: "Banner", exact: true })
+        .press("Enter");
+      await inspector.getByRole("heading", { name: "Banner" }).waitFor();
+      expect(await active.getAttribute("data-artboard")).toBe("banner");
+
+      const badge = frameList.getByRole("button", {
+        name: "Field notes badge",
+      });
+      await badge.click();
+      await inspector
+        .getByText("field-notes/social/launch/badge", { exact: true })
+        .waitFor();
+      expect(await badge.getAttribute("aria-current")).toBe("true");
+      expect(await artboards.count()).toBe(2);
+      await frameList
+        .getByRole("button", { name: "Launch post", exact: true })
+        .click();
+      expect(
+        await navigation.getByRole("button", { name: "Switch frame" }).count(),
+      ).toBe(0);
+      await inspector.getByRole("button", { name: "Open frame" }).click();
+      await navigation
+        .getByRole("button", { name: "Frame: Launch post" })
+        .waitFor();
+      expect(await artboards.count()).toBe(1);
+      expect(await frameList.count()).toBe(0);
+      expect(
+        await canvas.evaluate((node) => getComputedStyle(node).backgroundImage),
+      ).toBe("none");
+      expect(await canvas.locator(".dk-artboard-label").count()).toBe(0);
+
+      await exportScope("Export frame", "0 rendered · 1 reused");
+
+      const switchFrame = navigation.getByRole("button", {
+        name: "Switch frame",
+      });
+      await switchFrame.press("Enter");
+      await page.keyboard.press("Tab");
+      expect(
+        await navigation
+          .getByRole("button", { name: "Launch post", exact: true })
+          .evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      expect(await switchFrame.getAttribute("aria-expanded")).toBe("false");
+
+      await switchFrame.click();
+      await navigation
+        .getByRole("button", { name: "Banner", exact: true })
+        .click();
+      expect(await artboards.getAttribute("data-artboard")).toBe("banner");
+      // History navigation is within the shell, even after iframes have loaded.
+      await page.evaluate(() => history.back());
+      await page.getByRole("button", { name: "Frame: Launch post" }).waitFor();
+      expect(await artboards.getAttribute("data-artboard")).toBe("launch");
+      await navigation
+        .getByRole("button", { name: "Page: Social Media" })
+        .click();
+      expect(await artboards.count()).toBe(2);
 
       await page.setViewportSize({ width: 390, height: 700 });
-      expect((await inspector.boundingBox())!.y).toBeGreaterThan(
-        workspaceBox.y,
-      );
       const mobileWorkspace = (await workspace.boundingBox())!;
-      expect((await inspector.boundingBox())!.y).toBe(
-        mobileWorkspace.y + mobileWorkspace.height,
+      const mobileFrames = (await frameList.boundingBox())!;
+      const mobileInspector = (await inspector.boundingBox())!;
+      expect(mobileFrames.x + mobileFrames.width).toBeLessThan(
+        mobileInspector.x,
       );
+      for (const sidebar of [mobileFrames, mobileInspector]) {
+        expect(sidebar.y).toBeGreaterThan(
+          mobileWorkspace.y + mobileWorkspace.height / 2,
+        );
+        expect(sidebar.y + sidebar.height).toBeLessThan(
+          mobileWorkspace.y + mobileWorkspace.height,
+        );
+      }
+      await page
+        .getByRole("button", { name: "Fit selected frame", exact: true })
+        .click();
+      const artboard = (await active.boundingBox())!;
+      expect(artboard.y + artboard.height).toBeLessThan(
+        Math.min(mobileFrames.y, mobileInspector.y),
+      );
+      const toolbar = (await page.getByLabel("Canvas controls").boundingBox())!;
+      expect(
+        (await active.locator(".dk-artboard-label").boundingBox())!.y,
+      ).toBeGreaterThan(toolbar.y + toolbar.height);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(390);
+      await navigation
+        .getByRole("button", { name: "Project: Field Notes" })
+        .click();
+      await exportScope("Export project", "0 rendered · 2 reused");
+      expect(opened.at(-1)).toBe(
+        await realpath(join(project, "output/field-notes")),
+      );
+      await header.getByRole("button", { name: "Designkit Studio" }).click();
+      await exportScope("Export all", /^[1-9]\d* rendered · 2 reused$/);
+      expect(opened.at(-1)).toBe(await realpath(join(project, "output")));
+      expect(
+        (
+          await readFile(
+            join(project, "output/studio/announcements/banner.png"),
+          )
+        ).readUInt32BE(16),
+      ).toBe(1200);
     } finally {
       await browser.close();
     }
@@ -176,13 +471,15 @@ test("updates Studio discovery on source edits, additions and deletions", async 
     try {
       const page = await browser.newPage();
       await page.goto(origin);
-      await page
-        .getByRole("button", { name: "Social Media", exact: true })
+      const navigation = page.getByRole("navigation", {
+        name: "Design navigation",
+      });
+      const workspace = page.getByRole("main");
+      await navigation
+        .getByRole("button", { name: "Page: Social Media" })
         .waitFor();
-      await page
-        .locator('iframe[src^="/render/field-notes/social/launch"]')
-        .first()
-        .waitFor({ state: "attached" });
+      await workspace.locator("[data-artboard]").dblclick();
+      await navigation.getByRole("button", { name: "Switch frame" }).click();
       const badge = page.getByRole("button", {
         name: "Field notes badge",
         exact: true,
@@ -192,6 +489,12 @@ test("updates Studio discovery on source edits, additions and deletions", async 
       await inspector
         .getByText("field-notes/social/launch/badge", { exact: true })
         .waitFor();
+      const focusedArtwork = workspace.locator("[data-artboard]");
+      expect(
+        await focusedArtwork.evaluate(
+          (node) => getComputedStyle(node).clipPath,
+        ),
+      ).toMatch(/^inset\(/);
       const zoom = page.getByLabel("Zoom level");
       const before = await zoom.textContent();
       await page.getByRole("button", { name: "Zoom in" }).press("Enter");
@@ -200,6 +503,7 @@ test("updates Studio discovery on source edits, additions and deletions", async 
         .getByRole("button", { name: "Export selected" })
         .press("Enter");
       await inspector
+        .getByRole("status")
         .getByText("output/field-notes/social/launch/badge.png", {
           exact: true,
         })
@@ -211,47 +515,413 @@ test("updates Studio discovery on source edits, additions and deletions", async 
           )
         ).readUInt32BE(16),
       ).toBe(264);
-      const sourcePath = join(project, "designs/social.design.tsx");
+      await inspector
+        .getByText("Rendered new export", { exact: true })
+        .waitFor();
+      const sourcePath = join(project, "src/designs/social.design.tsx");
       const source = await readFile(sourcePath, "utf8");
       await writeFile(
         sourcePath,
         source.replace("Social Media", "Social Posts"),
       );
-      await page
-        .getByRole("button", { name: "Social Posts", exact: true })
+      await navigation
+        .getByRole("button", { name: "Page: Social Posts" })
         .waitFor();
-      await page.getByRole("button", { name: "Studio Graphics" }).click();
-      await page.getByRole("button", { name: "Newsletter banner" }).waitFor();
-      await page
+      await inspector
+        .getByText("Project files changed since export", { exact: true })
+        .waitFor();
+      const switchProject = navigation.getByRole("button", {
+        name: "Switch project",
+      });
+      const home = page.getByRole("button", { name: "Designkit Studio" });
+      await home.click();
+      await workspace.getByRole("heading", { name: "Projects" }).waitFor();
+      expect(await navigation.count()).toBe(0);
+      await workspace.getByRole("button", { name: /^Field Notes/ }).waitFor();
+      await workspace.getByRole("button", { name: /^Studio Graphics/ }).click();
+      expect(
+        await navigation.getByRole("button", { name: "Switch page" }).count(),
+      ).toBe(0);
+      expect(
+        await navigation.getByRole("button", { name: "Switch frame" }).count(),
+      ).toBe(0);
+      await workspace
+        .getByRole("heading", { name: "Studio Graphics" })
+        .waitFor();
+      await workspace.getByRole("button", { name: /^Announcements/ }).click();
+      await workspace.locator('[data-artboard="banner"]').waitFor();
+      await switchProject.click();
+      await navigation
         .getByRole("button", { name: "Field Notes", exact: true })
         .click();
-      await page
-        .getByRole("button", { name: "Social Posts", exact: true })
-        .waitFor();
+      await workspace.getByRole("heading", { name: "Field Notes" }).waitFor();
+      await workspace.getByRole("button", { name: /^Social Posts/ }).waitFor();
+      expect(await workspace.locator("[data-artboard]").count()).toBe(0);
 
-      const added = join(project, "designs/new.design.tsx");
+      const added = join(project, "src/designs/new.design.tsx");
       await writeFile(
         added,
         `import { Page } from '@sashaangelm/designkit'; export default function NewPage() { return <Page id="new" name="Second page" />; }`,
       );
-      const rootPath = join(project, "designkit.root.tsx");
+      const rootPath = join(project, "src/designkit.root.tsx");
       const root = await readFile(rootPath, "utf8");
       expect(
-        await page.getByRole("button", { name: "Second page" }).count(),
+        await workspace.getByRole("button", { name: /^Second page/ }).count(),
       ).toBe(0);
       await writeFile(
         rootPath,
         'import NewPage from "./designs/new.design.js";\n' +
           root.replace("<SocialPage />", "<SocialPage /><NewPage />"),
       );
-      await page.getByRole("button", { name: "Second page" }).waitFor();
+      await workspace.getByRole("button", { name: /^Second page/ }).waitFor();
+      expect(
+        await navigation.getByRole("button", { name: "Switch page" }).count(),
+      ).toBe(0);
+      await workspace.getByRole("button", { name: /^Social Posts/ }).click();
+      const switchPage = navigation.getByRole("button", {
+        name: "Switch page",
+      });
+      await switchPage.click();
+      await navigation
+        .getByRole("button", { name: "Second page", exact: true })
+        .click();
+      await workspace.getByText("No frames on this page").waitFor();
+      await navigation
+        .getByRole("button", { name: "Project: Field Notes" })
+        .click();
+      await workspace.getByRole("button", { name: /^Second page/ }).waitFor();
+
       await writeFile(rootPath, root);
       await rm(added);
-      await page
-        .getByRole("button", { name: "Second page" })
+      await workspace
+        .getByRole("button", { name: /^Second page/ })
         .waitFor({ state: "detached" });
     } finally {
       await browser.close();
     }
   });
 }, 35_000);
+
+test("selects artboards by their labels, exports only the selection, and changes zoom from its menu", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const sourcePath = join(project, "src/designs/social.design.tsx");
+    const source = await readFile(sourcePath, "utf8");
+    await writeFile(
+      sourcePath,
+      source.replace(
+        "</Page>",
+        `
+      <Frame id="banner" name="Banner" width={720} height={480} />
+      <Frame id="other" name="Other" width={540} height={320} />
+    </Page>`,
+      ),
+    );
+
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1080, height: 680 },
+      });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: (text: string) => {
+              sessionStorage.setItem("copiedCommand", text);
+              return Promise.resolve();
+            },
+          },
+        });
+      });
+      await page.goto(origin);
+      const wordmark = page.getByRole("button", { name: "Designkit Studio" });
+      await wordmark.waitFor();
+      expect(await wordmark.textContent()).toBe("designkit studio");
+      expect(
+        await page.evaluate(async () =>
+          (
+            await Promise.all(
+              [300, 700].map((weight) =>
+                document.fonts.load(`${weight} 17px "Studio Space Grotesk"`),
+              ),
+            )
+          ).every(
+            (faces) => faces.length === 1 && faces[0].status === "loaded",
+          ),
+        ),
+      ).toBe(true);
+
+      const canvas = page.getByRole("region", { name: /^Design canvas/ });
+      const inspector = page.getByRole("complementary", { name: "Inspector" });
+      const frames = page.getByRole("navigation", {
+        name: "Frames",
+        exact: true,
+      });
+      const launch = canvas.getByRole("button", {
+        name: "Launch post · 1080 × 1080",
+        exact: true,
+      });
+      const banner = canvas.getByRole("button", {
+        name: "Banner · 720 × 480",
+        exact: true,
+      });
+      const navigation = page.getByRole("navigation", {
+        name: "Design navigation",
+      });
+      const projectButton = navigation.getByRole("button", {
+        name: "Project: Field Notes",
+      });
+      const projectToggle = navigation.getByRole("button", {
+        name: "Switch project",
+      });
+      expect(
+        (await navigation.boundingBox())!.x -
+          ((await wordmark.boundingBox())!.x +
+            (await wordmark.boundingBox())!.width),
+      ).toBeGreaterThan(16);
+      expect(
+        await projectButton.evaluate(
+          (node) => getComputedStyle(node).borderTopWidth,
+        ),
+      ).toBe("0px");
+      const mainButton = (await projectButton.boundingBox())!;
+      const toggleButton = (await projectToggle.boundingBox())!;
+      expect(toggleButton.x + toggleButton.width).toBeLessThanOrEqual(
+        mainButton.x + mainButton.width,
+      );
+      expect(await navigation.locator(".dk-breadcrumb-separator").count()).toBe(
+        1,
+      );
+      expect(
+        await wordmark.evaluate(
+          (node) =>
+            Number.parseFloat(
+              getComputedStyle(node.querySelector(".dk-brand-edition")!)
+                .fontSize,
+            ) <
+            Number.parseFloat(
+              getComputedStyle(node.querySelector(".dk-brand-name")!).fontSize,
+            ),
+        ),
+      ).toBe(true);
+
+      const world = canvas.locator(".dk-world");
+      await world.evaluate((node) => {
+        node.setAttribute("data-view-updates", "0");
+        new MutationObserver((records) => {
+          const total =
+            Number(node.getAttribute("data-view-updates")) + records.length;
+          node.setAttribute("data-view-updates", String(total));
+        }).observe(node, { attributes: true, attributeFilter: ["style"] });
+      });
+      const zoom = page.getByLabel("Zoom level");
+      const initialZoom = Number.parseFloat((await zoom.textContent()) ?? "");
+      await banner.click();
+      await inspector.getByRole("heading", { name: "Banner" }).waitFor();
+      const framesBox = (await frames.boundingBox())!;
+      const inspectorBox = (await inspector.boundingBox())!;
+      const center = (framesBox.x + framesBox.width + inspectorBox.x) / 2;
+      const bannerBox = () =>
+        canvas.locator('[data-artboard="banner"]').boundingBox();
+      await expect
+        .poll(async () => {
+          const box = (await bannerBox())!;
+          return box.x + box.width / 2;
+        })
+        .toBeCloseTo(center, 0);
+      expect(
+        Number.parseFloat((await zoom.textContent()) ?? ""),
+      ).toBeGreaterThan(initialZoom);
+      expect(
+        Number(await world.getAttribute("data-view-updates")),
+      ).toBeGreaterThan(2);
+      await expect
+        .poll(() =>
+          world.evaluate(async (node) => {
+            const element = node as HTMLElement;
+            const before = element.style.transform;
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            );
+            return element.style.transform === before;
+          }),
+        )
+        .toBe(true);
+      const transform = await world.evaluate(
+        (node) => (node as HTMLElement).style.transform,
+      );
+      await frames
+        .getByRole("button", { name: "Launch post", exact: true })
+        .click({ modifiers: ["Shift"] });
+      expect(
+        await world.evaluate((node) => (node as HTMLElement).style.transform),
+      ).toBe(transform);
+      await inspector
+        .getByRole("heading", { name: "2 frames selected" })
+        .waitFor();
+      expect(await canvas.locator(".is-active").count()).toBe(2);
+      expect(await launch.getAttribute("aria-pressed")).toBe("true");
+      await frames
+        .getByRole("button", { name: "Launch post", exact: true })
+        .click({ modifiers: ["Shift"] });
+      await inspector.getByRole("heading", { name: "Banner" }).waitFor();
+      await frames
+        .getByRole("button", { name: "Launch post", exact: true })
+        .press("Shift+Enter");
+      await inspector
+        .getByRole("heading", { name: "2 frames selected" })
+        .waitFor();
+      await page.reload();
+      await inspector
+        .getByRole("heading", { name: "2 frames selected" })
+        .waitFor();
+
+      await inspector.getByRole("button", { name: "Copy CLI command" }).click();
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("copiedCommand")),
+      ).toBe(
+        "npx designkit export --frame field-notes/social/banner --frame field-notes/social/launch",
+      );
+      await inspector.getByRole("button", { name: "Export selected" }).click();
+      await inspector
+        .getByText("output/field-notes/social/banner.png", { exact: true })
+        .waitFor();
+      await inspector
+        .getByText("output/field-notes/social/launch.png", { exact: true })
+        .waitFor();
+      await expect(
+        readFile(join(project, "output/field-notes/social/other.png")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+
+      await zoom.click();
+      await page.getByRole("button", { name: "100%", exact: true }).click();
+      expect((await zoom.textContent())?.trim()).toBe("100%");
+      expect(
+        (await canvas.locator('[data-artboard="launch"]').boundingBox())?.width,
+      ).toBeCloseTo(1080);
+      await zoom.press("Enter");
+      await page
+        .getByRole("button", { name: "Fit selected frames", exact: true })
+        .last()
+        .click();
+      expect((await zoom.textContent())?.trim()).not.toBe("100%");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const transformImmediately = await world.evaluate(
+        (node) => (node as HTMLElement).style.transform,
+      );
+      const sidebarBanner = frames.getByRole("button", {
+        name: "Banner",
+        exact: true,
+      });
+      await sidebarBanner.click();
+      const reduced = await world.evaluate(async (node) => {
+        const initial = (node as HTMLElement).style.transform;
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        );
+        return [initial, (node as HTMLElement).style.transform];
+      });
+      expect(reduced[0]).not.toBe(transformImmediately);
+      expect(reduced[0]).toBe(reduced[1]);
+      await sidebarBanner.dblclick();
+      await navigation.getByRole("button", { name: "Frame: Banner" }).waitFor();
+      expect(await canvas.locator("[data-artboard]").count()).toBe(1);
+      expect(await navigation.locator(".dk-breadcrumb-separator").count()).toBe(
+        2,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+}, 25_000);
+
+test("centers pages that fit, keeps oversized pages top-left, and copies the frame selector", async () => {
+  await withStudio(async ({ project, origin }) => {
+    await writeFile(
+      join(project, "src/designkit.root.tsx"),
+      `
+      import { Frame, Page, Project, Root } from "@sashaangelm/designkit";
+      export default function App() {
+        return <Root><Project id="layout" name="Layout">
+          <Page id="single" name="Single">
+            <Frame id="first" name="First" width={160} height={100} />
+          </Page>
+          <Page id="group" name="Group">
+            <Frame id="first" name="First" width={160} height={100} />
+            <Frame id="second" name="Second" width={140} height={80} />
+          </Page>
+          <Page id="wide" name="Wide">
+            <Frame id="first" name="First" width={800} height={250} />
+            <Frame id="second" name="Second" width={600} height={200} />
+          </Page>
+        </Project></Root>;
+      }
+    `,
+    );
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1100, height: 720 },
+      });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: (text: string) => {
+              sessionStorage.setItem("copiedSelector", text);
+              return Promise.resolve();
+            },
+          },
+        });
+      });
+      const canvas = page.getByRole("region", { name: /^Design canvas/ });
+      const frames = page.getByRole("navigation", {
+        name: "Frames",
+        exact: true,
+      });
+      const first = canvas.locator('[data-artboard="first"]');
+      const inspector = page.getByRole("complementary", { name: "Inspector" });
+      for (const pageId of ["single", "group", "wide"]) {
+        await page.goto(`${origin}/?view=page&frame=layout/${pageId}`);
+        await first.waitFor();
+        await frames.waitFor();
+        const frame = (await first.boundingBox())!;
+        const sidebar = (await frames.boundingBox())!;
+        const viewport = (await canvas.boundingBox())!;
+        const availableLeft = sidebar.x + sidebar.width;
+        if (pageId === "wide") {
+          expect(frame.width).toBeLessThan(800);
+          expect(frame.x).toBeCloseTo(availableLeft + 26);
+          expect(frame.y).toBeCloseTo(viewport.y + 62);
+        } else {
+          const last =
+            pageId === "single"
+              ? frame
+              : (await canvas
+                  .locator('[data-artboard="second"]')
+                  .boundingBox())!;
+          expect(frame.width).toBeCloseTo(160);
+          expect((frame.x + last.x + last.width) / 2).toBeCloseTo(
+            (availableLeft + viewport.x + viewport.width) / 2,
+          );
+          expect(frame.y + frame.height / 2).toBeCloseTo(
+            viewport.y + viewport.height / 2 + 5,
+          );
+        }
+      }
+      await frames.getByRole("button", { name: "Second", exact: true }).click();
+      const copy = inspector.getByRole("button", {
+        name: "Copy frame selector",
+        exact: true,
+      });
+      await copy.press("Enter");
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("copiedSelector")),
+      ).toBe("layout/wide/second");
+      await inspector
+        .getByRole("tooltip")
+        .getByText("Copied", { exact: true })
+        .waitFor();
+    } finally {
+      await browser.close();
+    }
+  });
+}, 25_000);

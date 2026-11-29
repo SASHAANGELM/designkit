@@ -1,13 +1,16 @@
-# @sashaangelm/create-designkit
-
-Create a Designkit project with a React and CSS starter, local assets, and scripts for Studio and image export. Use Node.js 22.17 or newer.
+# Create Designkit
 
 ```sh
-npm create @sashaangelm/designkit@latest my-designs
-cd my-designs
-npm run export -- --frame field-notes/social/launch --scale 2
+npm create @sashaangelm/designkit
 ```
 
-Use a new or empty directory. The initializer installs project dependencies and Chromium. Add `-- --skip-setup` to create only the starter files.
+Choose a new project folder, the recommended setup or files only, and whether to include sample designs. Recommended setup installs npm dependencies and Chromium, then initializes Git and makes the first commit if an identity is configured.
 
-The export writes `output/field-notes/social/launch@2x.png`. Run `npm run studio` to preview your design while you edit it in your code editor. [Designkit documentation](https://github.com/SASHAANGELM/designkit#readme)
+For a scripted run, pass the folder and options after the package name.
+
+```sh
+npm create @sashaangelm/designkit my-designs -- --yes --include-samples
+npm create @sashaangelm/designkit another-project -- --skip-setup
+```
+
+Design sources live in `src/` and exports go to `outputs/`. Run `npm run studio` to preview as you edit. [Designkit documentation](https://github.com/SASHAANGELM/designkit#readme)

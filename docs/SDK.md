@@ -4,10 +4,17 @@ Run the CLI from the design project root using the executable installed by `@sas
 
 ## Author a design
 
-Default-export an app component from `designkit.root.tsx`. Inside its single `<Root>`, declare projects, pages, and artboards with JSX. Projects and pages take `id` and `name` props. An artboard also takes positive integer `width` and `height` in CSS pixels. Optional `background` accepts a CSS background value, and `x` and `y` set Studio canvas coordinates.
+Default-export an app component from `src/designkit.root.tsx` in a new starter. Inside its single `<Root>`, declare projects, pages, and artboards with JSX. Projects and pages take `id` and `name` props. An artboard also takes positive integer `width` and `height` in CSS pixels. Optional `background` accepts a CSS background value, and `x` and `y` set Studio canvas coordinates.
 
 ```tsx
-import { Frame, Page, Project, Root, Stack, Text } from "@sashaangelm/designkit";
+import {
+  Frame,
+  Page,
+  Project,
+  Root,
+  Stack,
+  Text,
+} from "@sashaangelm/designkit";
 
 export default function App() {
   return (
@@ -43,7 +50,7 @@ export default function App() {
 
 Projects, pages, and artboards can come from imported components and fragments. Keep those components synchronous and use layout wrappers inside each artboard. Discovery reads the initial React commit, so declare catalog entries during that render. Designkit loads the entry's imports, including shared CSS. Scope design styles to the relevant artwork.
 
-Use normal React components and hooks inside an artboard. Import CSS from the design file and local image URLs from assets. Author local fonts with a CSS `@font-face`. The example uses a bundled WOFF2 and SVG. [Example design](../examples/basic/designs/social.design.tsx)
+Use normal React components and hooks inside an artboard. Import CSS from the design file and local image URLs from assets. Author local fonts with a CSS `@font-face`. The example uses a bundled WOFF2 and SVG. [Example design](../examples/basic/src/designs/social.design.tsx)
 
 | Primitive                 | DOM and styling                                                                                                                                                                                         |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,23 +73,23 @@ Optionally add `designkit.config.ts` with a default-exported object. All paths a
 import type { ProjectConfig } from "@sashaangelm/designkit";
 
 export default {
-  entry: "designkit.root.tsx",
-  output: "output",
-  globalCss: "styles/global.css",
+  entry: "src/designkit.root.tsx",
+  output: "outputs",
+  globalCss: "src/styles/global.css",
   studio: { port: 4173 },
   export: { format: "png", scale: 1 },
   concurrency: 2,
 } satisfies ProjectConfig;
 ```
 
-| Key           | Default and behavior                                                                                         |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| `entry`       | `designkit.root.tsx`. Path to the app component inside the workspace.                                        |
-| `output`      | `output`. Export destination within the project. Output paths containing symlinked directories are rejected. |
-| `globalCss`   | Omitted. If set, the file must exist inside the project and loads in each artboard document.                 |
-| `studio.port` | Available local port. A specified port must be an integer from 1 to 65535.                                   |
-| `export`      | `{ format: "png", scale: 1 }`. The project's default preset.                                                 |
-| `concurrency` | `2`. Maximum concurrent capture work, from 1 to 8.                                                           |
+| Key           | Default and behavior                                                                                                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entry`       | Path to the app component inside the workspace. New starters use `src/designkit.root.tsx`. Without an explicit setting, a root-level entry takes precedence if present. |
+| `output`      | Export destination within the project. New starters use `outputs`. The fallback is `output`. Symlinked output directories are rejected.                                 |
+| `globalCss`   | Omitted. If set, the file must exist inside the project and loads in each artboard document.                                                                            |
+| `studio.port` | Available local port. A specified port must be an integer from 1 to 65535.                                                                                              |
+| `export`      | `{ format: "png", scale: 1 }`. The project's default preset.                                                                                                            |
+| `concurrency` | `2`. Maximum concurrent capture work, from 1 to 8.                                                                                                                      |
 
 ## CLI
 
@@ -102,7 +109,7 @@ designkit export --frame field-notes/social/launch --frame field-notes/social/la
 designkit export --frame field-notes/social/launch --format webp --scale 2 --quality 90
 ```
 
-- `create-designkit <directory> [--skip-setup]` creates a starter project in an absent or empty directory. It installs npm dependencies and Chromium unless you pass `--skip-setup`. With `npm create`, pass the flag after `--`.
+- `create-designkit [directory] [--yes | --skip-setup] [--include-samples]` creates a starter project in an absent or empty directory. Interactive runs ask for any choices you leave open. Recommended setup installs npm dependencies and Chromium, initializes Git, and commits if an identity is configured. Pass initializer flags after `--` with `npm create`.
 - `designkit init` adds missing starter files to the current directory and lists the files it kept. A project's existing package manifest and scripts are kept as-is. Install the Designkit tarball in that project if needed, then use its local executable for setup and export.
 - `setup` downloads the Chromium headless shell pinned by the installed Playwright version. Installation can use a cached or mirrored download. Linux may require system libraries for Chromium. [Playwright browser setup](https://playwright.dev/docs/browsers)
 - `doctor` reports the local Node version, platform, architecture, and whether pinned Chromium launches.
@@ -110,11 +117,19 @@ designkit export --frame field-notes/social/launch --format webp --scale 2 --qua
 - `studio` starts a loopback server and opens the default browser. `--no-open` prints the URL for manual navigation.
 - `export` supports a workspace-wide batch, a project, a page, or repeatable `--frame` selectors. With no selector, it runs the same batch as `--all`. Project, page, and batch exports include artboards and any nested frames with export presets.
 
+To export just two frames, repeat `--frame` with each selector.
+
+```sh
+npx designkit export --frame field-notes/social/launch --frame studio/announcements/banner
+```
+
+In Studio, click a frame label, artwork, or Frames entry to select it and fit it on the canvas. Double-click the artwork or its Frames entry to open Frame view. Hold Shift, Ctrl, or Command while clicking to add or remove it. **Export selected** and **Copy CLI command** in the inspector use that selection. The Page opens with its frames centered at 100% if they fit in the available canvas. Larger layouts fit from the top-left. Use **Copy frame selector** in the inspector to copy the full selector for the selected frame. Click the zoom percentage to choose a preset such as **100%** or fit the selection.
+
 The JSON report commands write one object with `version: 2` to stdout. List/check reports contain `projects`, with `pages` and `frames` nested below them. Export reports contain `files` with selector, path, dimensions, format, and scale. Diagnostics go in `errors`, with a code and message plus a selector or source path when available. The exit status is 0 for success, 1 for validation, render, or runtime failures, and 2 for invalid CLI usage. In a partial export, successful images remain on disk and the exit status is 1.
 
 ## Export presets and output
 
-An artboard or named nested frame can define its own `exports` array. In the absence of frame presets, the project default applies. Any of `--format`, `--scale`, `--quality`, `--transparent`, and `--no-transparent` creates one ad hoc preset for each selected frame. Omitted settings inherit the compatible project defaults. `--overwrite` independently permits replacing an existing regular output file.
+An artboard or named nested frame can define its own `exports` array. In the absence of frame presets, the project default applies. Any of `--format`, `--scale`, `--quality`, `--transparent`, and `--no-transparent` creates one ad hoc preset for each selected frame. Omitted settings inherit the compatible project defaults. `--force` renders every selected image and permits replacing existing regular output files. `--overwrite` remains a compatibility alias.
 
 | Setting      | Accepted values                                                                                |
 | ------------ | ---------------------------------------------------------------------------------------------- |
@@ -123,7 +138,21 @@ An artboard or named nested frame can define its own `exports` array. In the abs
 | Quality      | Whole number from 1 to 100 for JPEG and WebP, default 95.                                      |
 | Transparency | PNG and WebP preserve alpha by default. JPEG and `--no-transparent` composite against white.   |
 
-The default filenames are `output/field-notes/social/launch.png`, `output/field-notes/social/launch@2x.png`, and `output/field-notes/social/launch/badge.png`. JPEG uses the `.jpeg` extension. Filename collisions are detected before capture. A batch can write one file per valid, unique planned output. Files are written atomically and there is no automatic removal of older outputs.
+Example filenames in a new starter are `outputs/field-notes/social/launch.png`, `outputs/field-notes/social/launch@2x.png`, and `outputs/field-notes/social/launch/badge.png`. JPEG uses the `.jpeg` extension. Filename collisions are detected before capture. A batch can write one file per valid, unique planned output. Files are written atomically. The JSON report labels each successful output with `status: "rendered"` or `status: "cached"`. A cached output succeeds and keeps its existing bytes and modification time. When recorded inputs, preset, and image checksum match, Designkit reuses the image. Missing or stale tracked outputs are rendered. Use `--force` to replace an existing untracked image. Other output paths are left alone.
+
+### Check export freshness
+
+```sh
+npx designkit export-status --frame field-notes/social/launch --json
+```
+
+The command reads the workspace manifest at `.designkit-cache/exports.json` without launching Chromium. Earlier sidecars are migrated when their images are exported. Studio shows the same information for a selected frame. `stale` means a local workspace file changed since export. `unknown` covers untracked files, modified images, and inputs that could not be verified. `unchanged` means the recorded workspace fingerprint and image checksum match.
+
+A workspace fingerprint includes source, CSS, local assets, and lockfiles. It excludes the configured output directory, the cache directory, Git internals, and installed dependencies. Changes unrelated to a particular frame can mark its image stale. Time, environment variables, and external inputs are outside this check. Use `--force` when those inputs have changed. Repeating an unchanged export request with a complete cache skips Chromium startup. A new selection may still use Chromium for discovery.
+
+### Move an existing workspace into src
+
+Move your entry, design folders, CSS, and local assets together so their relative imports keep working. Set `entry: "src/designkit.root.tsx"` and, if desired, `output: "outputs"` in `designkit.config.ts`. Update your TypeScript includes and any scripts that refer to the old paths. If `globalCss` is configured, update its path too. Existing workspaces can keep their current layout.
 
 Nested exports crop the artboard screenshot in place. CSS, backgrounds, overlays, and compositing applied by ancestors or neighboring elements remain visible. Fractional crop edges round outward to physical pixels, limited to the artboard. Transformed bounds, empty bounds, and bounds outside the artboard or a rectangular clipping ancestor are rejected. Native encoders may impose format-specific dimensions below the capture limits. Designkit caps capture at 64 megapixels and 32,767 pixels per edge.
 

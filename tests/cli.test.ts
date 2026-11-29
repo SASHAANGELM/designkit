@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  cp,
+  mkdtemp,
+  readdir,
+  readFile,
+  stat,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -21,7 +30,14 @@ afterEach(async () => {
   await rm(project, { recursive: true, force: true });
 });
 
-async function invoke(...args: string[]) {
+function invoke(...args: string[]) {
+  return invokeWithEnvironment(process.env, ...args);
+}
+
+async function invokeWithEnvironment(
+  env: NodeJS.ProcessEnv,
+  ...args: string[]
+) {
   const execution = await new Promise<{
     code: number;
     stdout: string;
@@ -30,7 +46,7 @@ async function invoke(...args: string[]) {
     execFile(
       process.execPath,
       [cli, ...args, "--json"],
-      { cwd: project, timeout: 30_000 },
+      { cwd: project, env, timeout: 30_000 },
       (error, stdout, stderr) => {
         if (error && typeof error.code !== "number") {
           reject(error);
@@ -69,9 +85,7 @@ test.each([
 });
 
 test("lists and checks the sample, then exports nested and root JPEG/WebP files", async () => {
-  for (const dir of ["designkit.root.tsx", "designs", "styles", "assets"]) {
-    await cp(join(example, dir), join(project, dir), { recursive: true });
-  }
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
   await writeFile(
     join(project, "designkit.config.ts"),
     `
@@ -91,7 +105,7 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
         pages: [
           {
             id: "social",
-            source: "designkit.root.tsx",
+            source: "src/designkit.root.tsx",
             frames: [
               {
                 id: "launch",
@@ -105,7 +119,14 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
       },
       {
         id: "studio",
-        pages: [{ id: "announcements", frames: [{ id: "banner" }] }],
+        pages: [
+          {
+            id: "announcements",
+            frames: expect.arrayContaining([
+              expect.objectContaining({ id: "banner" }),
+            ]),
+          },
+        ],
       },
     ],
   });
@@ -145,6 +166,7 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
       height: 540,
       format: "webp",
       scale: 0.5,
+      status: "rendered",
     },
     {
       selector: "field-notes/social/launch/badge",
@@ -153,6 +175,7 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
       height: 28,
       format: "webp",
       scale: 0.5,
+      status: "rendered",
     },
   ]);
   for (const file of webp.report.files) {
@@ -186,6 +209,7 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
       height: 1080,
       format: "jpeg",
       scale: 1,
+      status: "rendered",
     },
   ]);
   expect(
@@ -196,6 +220,108 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
     height: 1080,
     hasAlpha: false,
   });
+  const status = () =>
+    invoke("export-status", "--frame", "field-notes/social/launch");
+  expect((await status()).report.exports).toEqual([
+    { path: "exports/field-notes/social/launch.jpeg", status: "unchanged" },
+    {
+      path: "exports/field-notes/social/launch@0.5x.webp",
+      status: "unchanged",
+    },
+  ]);
+  await appendFile(
+    join(project, "src/styles/social.css"),
+    "\n/* Local style edit */\n",
+  );
+  await writeFile(
+    join(project, jpeg.report.files[0].path),
+    "Replaced outside Designkit",
+  );
+  expect((await status()).report.exports).toEqual([
+    { path: "exports/field-notes/social/launch.jpeg", status: "unknown" },
+    { path: "exports/field-notes/social/launch@0.5x.webp", status: "stale" },
+  ]);
+}, 30_000);
+
+test("reuses a full batch without Chromium, then captures only missing, changed or forced exports", async () => {
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
+  const args = [
+    "export",
+    "--frame",
+    "field-notes/social/launch",
+    "--frame",
+    "studio/announcements/banner",
+  ];
+  const first = await invoke(...args);
+  expect(
+    first.report.files.map((file: { status: string }) => file.status),
+  ).toEqual(["rendered", "rendered"]);
+  const [launch, banner] = first.report.files.map((file: { path: string }) =>
+    join(project, file.path),
+  );
+  const launchTime = (await stat(launch)).mtimeMs;
+  const warm = await invokeWithEnvironment(
+    {
+      ...process.env,
+      PLAYWRIGHT_BROWSERS_PATH: join(project, ".missing-browser-cache"),
+    },
+    ...args,
+  );
+  expect(warm.code, JSON.stringify(warm.report)).toBe(0);
+  expect(
+    warm.report.files.map((file: { status: string }) => file.status),
+  ).toEqual(["cached", "cached"]);
+  expect((await stat(launch)).mtimeMs).toBe(launchTime);
+
+  await rm(banner);
+  const missing = await invoke(...args);
+  expect(missing.code, JSON.stringify(missing.report)).toBe(0);
+  expect(
+    missing.report.files.map((file: { status: string }) => file.status),
+  ).toEqual(["cached", "rendered"]);
+
+  await writeFile(banner, "Altered export bytes");
+  const edited = await invoke(...args);
+  expect(
+    edited.report.files.map((file: { status: string }) => file.status),
+  ).toEqual(["cached", "rendered"]);
+  const forced = await invoke(...args, "--force");
+  expect(
+    forced.report.files.map((file: { status: string }) => file.status),
+  ).toEqual(["rendered", "rendered"]);
+  expect(await readdir(join(project, ".designkit-cache"))).toEqual([
+    "exports.json",
+  ]);
+  expect(await readdir(join(project, "output/field-notes/social"))).toEqual([
+    "launch.png",
+  ]);
+}, 30_000);
+
+test("migrates a recorded legacy export and preserves an untracked image", async () => {
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
+  const args = ["export", "--frame", "field-notes/social/launch"];
+  const first = await invoke(...args);
+  expect(first.code).toBe(0);
+  const { path } = first.report.files[0];
+  const absolute = join(project, path);
+  const cache = join(project, ".designkit-cache");
+  const manifest = JSON.parse(
+    await readFile(join(cache, "exports.json"), "utf8"),
+  );
+  await rm(cache, { recursive: true });
+  const untracked = await invoke(...args);
+  expect(untracked.code).toBe(1);
+  expect(untracked.report.errors[0].message).toContain("--force");
+  const sidecar = absolute + ".designkit.json";
+  await writeFile(
+    sidecar,
+    JSON.stringify({ ...manifest.files[path], version: 1 }),
+  );
+  const migrated = await invoke(...args);
+  expect(migrated.code, JSON.stringify(migrated.report)).toBe(0);
+  expect(migrated.report.files[0].status).toBe("rendered");
+  await expect(readFile(sidecar)).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await invoke(...args)).report.files[0].status).toBe("cached");
 }, 30_000);
 
 test("exports successful presets in a partial batch and blocks off-origin assets", async () => {
@@ -251,6 +377,7 @@ test("exports successful presets in a partial batch and blocks off-origin assets
         height: 200,
         format: "png",
         scale: 2,
+        status: "rendered",
       },
       {
         selector: "test/cases/valid/chosen",
@@ -259,6 +386,7 @@ test("exports successful presets in a partial batch and blocks off-origin assets
         height: 42,
         format: "webp",
         scale: 1,
+        status: "rendered",
       },
     ]);
     expect(report.errors).toHaveLength(3);

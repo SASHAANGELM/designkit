@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, normalizePath, searchForWorkspaceRoot } from "vite";
 import type { Plugin, ViteDevServer } from "vite";
+import { exportCacheDirectory } from "./export-metadata.js";
 import { loadProject, projectFile } from "./project.js";
 
 const registryId = "virtual:designkit-registry";
@@ -82,7 +83,18 @@ export async function startServer(
       logLevel: "silent",
       clearScreen: false,
       plugins: [registry, ...(studio ? [studio.plugin] : [])],
-      resolve: { dedupe: ["react", "react-dom"] },
+      resolve: {
+        // The artwork and the renderer must share the CLI's SDK context.
+        alias: [
+          {
+            find: /^@sashaangelm\/designkit$/,
+            replacement: normalizePath(
+              fileURLToPath(new URL("./index.js", import.meta.url)),
+            ),
+          },
+        ],
+        dedupe: ["react", "react-dom"],
+      },
       optimizeDeps: {
         noDiscovery: true,
         include: [
@@ -96,7 +108,14 @@ export async function startServer(
         host: "127.0.0.1",
         port: studio?.port ?? 0,
         watch: studio
-          ? { ignored: [normalizePath(resolve(root, config.output)) + "/**"] }
+          ? {
+              ignored: [config.output, exportCacheDirectory].flatMap(
+                (directory) => {
+                  const path = normalizePath(resolve(root, directory));
+                  return [path, path + "/**"];
+                },
+              ),
+            }
           : null,
         ws: studio ? {} : false,
         strictPort: Boolean(studio?.port),

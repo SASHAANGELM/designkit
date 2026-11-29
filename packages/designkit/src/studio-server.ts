@@ -1,11 +1,15 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { lstat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizePath } from "vite";
 import type { Plugin } from "vite";
 import { z } from "zod";
+import { readExportStatus } from "./export-metadata.js";
 import { exportProject } from "./exporter.js";
+import { outputPath } from "./output.js";
 import { loadProject } from "./project.js";
 import { resolvePreset, validateSelection } from "./selection.js";
 import { startServer } from "./server.js";
@@ -13,14 +17,34 @@ import { startServer } from "./server.js";
 const entry = normalizePath(
   fileURLToPath(new URL("./studio.js", import.meta.url)),
 );
-const exportInput = z.strictObject({
-  selector: z.string().min(3).max(512),
-  format: z.enum(["png", "jpeg", "webp"]).optional(),
-  scale: z.number().positive().max(8).optional(),
-  quality: z.number().int().min(1).max(100).optional(),
-  transparent: z.boolean().optional(),
-  overwrite: z.boolean().optional(),
-});
+const selectorInput = z.string().min(3).max(512);
+const frameInput = {
+  selector: selectorInput.optional(),
+  selectors: z.array(selectorInput).min(1).optional(),
+};
+const statusInput = z
+  .strictObject(frameInput)
+  .refine(
+    ({ selector, selectors }) => Boolean(selector) !== Boolean(selectors),
+    "Choose one frame selection.",
+  );
+const exportInput = z
+  .strictObject({
+    ...frameInput,
+    project: z.string().min(1).max(512).optional(),
+    page: z.string().min(3).max(512).optional(),
+    all: z.literal(true).optional(),
+    format: z.enum(["png", "jpeg", "webp"]).optional(),
+    scale: z.number().positive().max(8).optional(),
+    quality: z.number().int().min(1).max(100).optional(),
+    transparent: z.boolean().optional(),
+    reveal: z.boolean().optional(),
+  })
+  .refine(
+    ({ selector, selectors, project, page, all }) =>
+      [selector, selectors, project, page, all].filter(Boolean).length === 1,
+    "Choose one export scope.",
+  );
 
 function json(response: ServerResponse, status: number, data: unknown) {
   response.writeHead(status, {
@@ -54,7 +78,11 @@ async function readBody(request: IncomingMessage) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function startStudio(project: string, port?: number) {
+export async function startStudio(
+  project: string,
+  port?: number,
+  openFolder = openExportFolder,
+) {
   const config = await loadProject(project);
   const token = randomBytes(32).toString("hex");
   let session: Awaited<ReturnType<typeof startServer>> | undefined = undefined;
@@ -65,7 +93,9 @@ export async function startStudio(project: string, port?: number) {
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const path = request.url?.split("?")[0];
-        if (path !== "/" && path !== "/api/export") return next();
+        const statusRequest = path === "/api/export-status";
+        if (!statusRequest && path !== "/" && path !== "/api/export")
+          return next();
 
         if (!session || request.headers.host !== new URL(session.origin).host) {
           reject(
@@ -146,6 +176,7 @@ export async function startStudio(project: string, port?: number) {
           return;
         }
         let options;
+        let reveal: boolean | undefined;
         try {
           const body = await readBody(request);
           if (body === undefined) {
@@ -157,8 +188,36 @@ export async function startStudio(project: string, port?: number) {
             );
             return;
           }
-          const { selector, ...settings } = exportInput.parse(JSON.parse(body));
-          options = { ...settings, frame: [selector] };
+          const payload: unknown = JSON.parse(body);
+          if (statusRequest) {
+            const { selector, selectors } = statusInput.parse(payload);
+            const frames = selectors ?? (selector ? [selector] : []);
+            validateSelection({ frame: frames });
+            try {
+              json(response, 200, {
+                exports: await readExportStatus(config, frames),
+              });
+            } catch {
+              reject(
+                response,
+                500,
+                "EXPORT_STATUS_FAILED",
+                "Could not read export freshness.",
+              );
+            }
+            return;
+          }
+          const {
+            selector,
+            selectors,
+            reveal: open,
+            ...settings
+          } = exportInput.parse(payload);
+          reveal = open;
+          options = {
+            ...settings,
+            frame: selectors ?? (selector ? [selector] : undefined),
+          };
           validateSelection(options);
           resolvePreset(options, config.export);
         } catch (error) {
@@ -177,7 +236,53 @@ export async function startStudio(project: string, port?: number) {
         exporting = true;
         try {
           const result = await exportProject(project, options, session);
-          json(response, result.errors.length ? 422 : 200, result);
+          let revealError: string | undefined;
+          const first = result.files[0];
+          const blocked = result.errors.find((error) => error.existingPath);
+          const exported = first?.path ?? blocked?.existingPath;
+          const selector = first?.selector ?? blocked?.selector;
+          if (reveal && exported) {
+            try {
+              const path = await outputPath(config.root, exported, true);
+              if (!(await lstat(path)).isFile())
+                throw new Error("The export is unavailable.");
+              let folder = dirname(path);
+              let depth = options.all
+                ? 0
+                : options.project
+                  ? 1
+                  : options.page
+                    ? 2
+                    : undefined;
+              if (selector && options.frame && options.frame.length > 1) {
+                const [projectId, pageId] = selector.split("/");
+                depth = options.frame.every((key) =>
+                  key.startsWith(`${projectId}/${pageId}/`),
+                )
+                  ? 2
+                  : options.frame.every((key) =>
+                        key.startsWith(`${projectId}/`),
+                      )
+                    ? 1
+                    : 0;
+              }
+              if (depth !== undefined && selector) {
+                for (
+                  let level = selector.split("/").length - 1;
+                  level > depth;
+                  level--
+                )
+                  folder = dirname(folder);
+              }
+              await openFolder(folder);
+            } catch (error) {
+              revealError = `Could not open the export folder: ${error instanceof Error ? error.message : String(error)}`;
+            }
+          }
+          json(response, result.errors.length ? 422 : 200, {
+            ...result,
+            revealError,
+          });
         } catch (error) {
           reject(
             response,
@@ -211,6 +316,23 @@ export async function startStudio(project: string, port?: number) {
     plugin,
   });
   return session;
+}
+
+function openExportFolder(path: string): Promise<void> {
+  const command =
+    process.platform === "darwin"
+      ? "open"
+      : process.platform === "win32"
+        ? "explorer.exe"
+        : "xdg-open";
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, [path], { stdio: "ignore" });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
 }
 
 export function openBrowser(url: string) {

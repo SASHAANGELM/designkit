@@ -40,22 +40,20 @@ try {
       }
     `,
     );
-    const cold = await measure(() =>
-      exportProject(project, { overwrite: true }),
-    );
+    const cold = await measure(() => exportProject(project, { force: true }));
     verify(cold.result, count);
     const session = await startServer(project);
     try {
       verify(
         await exportProject(
           project,
-          { frame: ["benchmark/bench/frame-0"], overwrite: true },
+          { frame: ["benchmark/bench/frame-0"], force: true },
           session,
         ),
         1,
       );
       const warm = await measure(() =>
-        exportProject(project, { overwrite: true }, session),
+        exportProject(project, { force: true }, session),
       );
       verify(warm.result, count);
       results.push({ frames: count, coldMs: cold.ms, warmServerMs: warm.ms });

@@ -1,7 +1,7 @@
 import type { ProjectConfig } from "@sashaangelm/designkit";
 
 export default {
-  entry: "designkit.root.tsx",
-  output: "output",
+  entry: "src/designkit.root.tsx",
+  output: "outputs",
   export: { format: "png", scale: 1 },
 } satisfies ProjectConfig;

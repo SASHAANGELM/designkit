@@ -11,9 +11,10 @@
     "skipLibCheck": true
   },
   "include": [
+    "src",
+    "designkit.config.ts",
     "designkit.root.tsx",
     "designs",
-    "components",
-    "designkit.config.ts"
+    "components"
   ]
 }

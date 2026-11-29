@@ -1,0 +1,299 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rmdir,
+} from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { setTimeout } from "node:timers/promises";
+import { z } from "zod";
+import { exportPresetSchema } from "./definitions.js";
+import type { ExportPreset } from "./definitions.js";
+import { isInside, outputPath, writeOutput } from "./output.js";
+import type { LoadedProject } from "./project.js";
+
+export type ExportStatus = {
+  path: string;
+  status: "unchanged" | "stale" | "unknown";
+};
+
+export const exportCacheDirectory = ".designkit-cache";
+const manifestPath = exportCacheDirectory + "/exports.json";
+const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const selectorSchema = z
+  .string()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]*){2,3}$/);
+const dimensions = {
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+};
+
+export const exportJobSchema = z.object({
+  selector: selectorSchema,
+  source: z.string(),
+  ...dimensions,
+  preset: exportPresetSchema,
+});
+const recordSchema = z.object({
+  selector: selectorSchema,
+  path: z.string(),
+  ...dimensions,
+  preset: exportPresetSchema,
+  inputs: hashSchema.nullable(),
+  image: hashSchema,
+  exportedAt: z.string(),
+});
+const planSchema = z.object({
+  inputs: hashSchema,
+  jobs: z.array(exportJobSchema),
+});
+const manifestSchema = z.object({
+  version: z.literal(2),
+  files: z.record(z.string(), recordSchema),
+  plans: z.record(z.string(), planSchema),
+});
+export type ExportRecord = z.infer<typeof recordSchema>;
+export type ExportPlan = z.infer<typeof planSchema>;
+type ExportManifest = z.infer<typeof manifestSchema>;
+
+function emptyManifest(): ExportManifest {
+  return { version: 2, files: {}, plans: {} };
+}
+
+export function exportFilename(
+  config: LoadedProject,
+  selector: string,
+  preset: ExportPreset,
+) {
+  const suffix = preset.scale === 1 ? "" : `@${preset.scale}x`;
+  return portablePath(
+    join(config.output, ...selector.split("/")) + suffix + "." + preset.format,
+  );
+}
+
+export function presetKey({
+  format,
+  scale,
+  quality,
+  transparent,
+}: ExportPreset) {
+  return JSON.stringify([
+    format,
+    scale,
+    quality ?? 95,
+    transparent ?? format !== "jpeg",
+  ]);
+}
+
+export async function fileHash(path: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+const portablePath = (path: string) => path.split(sep).join("/");
+const excluded = new Set([".git", "node_modules", ".DS_Store"]);
+
+export async function projectFingerprint(config: LoadedProject) {
+  const { root } = config;
+  const output = resolve(root, config.output);
+  const hash = createHash("sha256");
+  hash.update(
+    JSON.stringify([
+      config.entry,
+      config.export,
+      process.platform,
+      process.arch,
+      process.versions.node,
+      2,
+    ]),
+  );
+  async function scan(directory: string): Promise<void> {
+    const entries = await readdir(directory, { withFileTypes: true });
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const item of entries) {
+      const path = join(directory, item.name);
+      if (
+        path === output ||
+        path === join(root, exportCacheDirectory) ||
+        excluded.has(item.name)
+      )
+        continue;
+      if (item.isDirectory()) await scan(path);
+      else if (item.isFile()) {
+        hash.update(
+          JSON.stringify([
+            portablePath(relative(root, path)),
+            await fileHash(path),
+          ]),
+        );
+      } else if (item.isSymbolicLink()) {
+        throw new Error("Project inputs include a symbolic link.");
+      }
+    }
+  }
+  try {
+    await scan(root);
+    return hash.digest("hex");
+  } catch {
+    return undefined;
+  }
+}
+
+async function readManifest(config: LoadedProject): Promise<ExportManifest> {
+  const path = join(config.root, manifestPath);
+  try {
+    if (!(await lstat(path)).isFile() || (await realpath(path)) !== path)
+      throw new Error("Unsafe export cache manifest.");
+    return manifestSchema.parse(JSON.parse(await readFile(path, "utf8")));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return emptyManifest();
+    throw error;
+  }
+}
+
+export function loadExportManifest(config: LoadedProject) {
+  return readManifest(config).catch(() => emptyManifest());
+}
+
+const legacySchema = recordSchema.extend({ version: z.literal(1) });
+
+export async function legacyExportRecord(
+  absolute: string,
+  path: string,
+  selector: string,
+) {
+  const sidecar = absolute + ".designkit.json";
+  try {
+    const info = await lstat(sidecar);
+    if (!info.isFile() || info.size > 8192) return;
+    const record = legacySchema.parse(
+      JSON.parse(await readFile(sidecar, "utf8")),
+    );
+    if (record.path === path && record.selector === selector) return record;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveExportManifest(
+  config: LoadedProject,
+  records: ExportRecord[],
+  request?: { key: string; plan: ExportPlan },
+) {
+  const path = await outputPath(config.root, manifestPath, true);
+  const lock = path + ".lock";
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt >= 40)
+        throw error;
+      await setTimeout(25);
+    }
+  }
+  try {
+    const manifest = await readManifest(config);
+    for (const record of records) manifest.files[record.path] = record;
+    if (request) {
+      manifest.plans = Object.fromEntries(
+        Object.entries(manifest.plans).filter(
+          ([key, plan]) =>
+            key !== request.key && plan.inputs === request.plan.inputs,
+        ),
+      );
+      manifest.plans[request.key] = request.plan;
+      manifest.plans = Object.fromEntries(
+        Object.entries(manifest.plans).slice(-64),
+      );
+    }
+    await writeOutput(
+      path,
+      Buffer.from(JSON.stringify(manifest, null, 2) + "\n"),
+      true,
+    );
+  } finally {
+    await rmdir(lock);
+  }
+}
+
+export async function readExportStatus(
+  config: LoadedProject,
+  selection: string | string[],
+): Promise<ExportStatus[]> {
+  let snapshot: ReturnType<typeof readSnapshot> | undefined;
+  function readSnapshot() {
+    return Promise.all([
+      projectFingerprint(config),
+      loadExportManifest(config),
+    ]);
+  }
+  const selectors = typeof selection === "string" ? [selection] : selection;
+  return (
+    await Promise.all(
+      selectors.map((selector) =>
+        readFrameExportStatus(
+          config,
+          selector,
+          () => (snapshot ??= readSnapshot()),
+        ),
+      ),
+    )
+  ).flat();
+}
+
+async function readFrameExportStatus(
+  config: LoadedProject,
+  selector: string,
+  getSnapshot: () => Promise<[string | undefined, ExportManifest]>,
+): Promise<ExportStatus[]> {
+  const stem = resolve(config.root, config.output, ...selector.split("/"));
+  const directory = dirname(stem);
+  if (!isInside(config.root, directory)) return [];
+  const entries = await realpath(directory).then(
+    (path) =>
+      path === directory ? readdir(path, { withFileTypes: true }) : [],
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    },
+  );
+  const prefix = basename(stem);
+  const paths = entries
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.startsWith(prefix) &&
+        /^(?:@\d+(?:\.\d+)?x)?\.(?:png|jpeg|webp)$/.test(
+          entry.name.slice(prefix.length),
+        ),
+    )
+    .map((entry) => join(directory, entry.name))
+    .sort();
+  if (!paths.length) return [];
+  const [inputs, manifest] = await getSnapshot();
+  return Promise.all(
+    paths.map(async (absolute) => {
+      let status: ExportStatus["status"] = "unknown";
+      const path = portablePath(relative(config.root, absolute));
+      const metadata =
+        manifest.files[path] ??
+        (await legacyExportRecord(absolute, path, selector));
+      if (
+        metadata?.selector === selector &&
+        metadata.path === path &&
+        metadata.inputs &&
+        inputs &&
+        (await fileHash(absolute).catch(() => undefined)) === metadata.image
+      )
+        status = metadata.inputs === inputs ? "unchanged" : "stale";
+      return { path, status };
+    }),
+  );
+}

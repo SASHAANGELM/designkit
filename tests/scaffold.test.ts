@@ -36,7 +36,11 @@ afterEach(async () => {
 });
 
 async function runCreator(
-  options: { skipSetup?: boolean; failInstall?: boolean } = {},
+  options: {
+    skipSetup?: boolean;
+    failInstall?: boolean;
+    samples?: boolean;
+  } = {},
 ) {
   const project = join(scratch, "New design project");
   const npmCalls = join(scratch, "npm-calls.txt");
@@ -45,7 +49,7 @@ async function runCreator(
   await writeFile(
     mock,
     `const { appendFileSync, existsSync } = require("node:fs");
-    if (!existsSync("designkit.root.tsx")) process.exit(7);
+    if (!existsSync("src/designkit.root.tsx")) process.exit(7);
     const args = process.argv.slice(2);
     appendFileSync(process.env.DESIGNKIT_TEST_NPM_CALLS, args.join(" ") + "\\n");
     if (process.env.DESIGNKIT_TEST_FAIL_INSTALL && args.includes("install")) process.exit(8);`,
@@ -59,10 +63,17 @@ async function runCreator(
   );
   const args = [createCli, project];
   if (options.skipSetup) args.push("--skip-setup");
+  if (options.samples) args.push("--include-samples");
   const result = exec(process.execPath, args, {
     env: {
       ...process.env,
       PATH: `${scratch}${delimiter}${process.env.PATH}`,
+      GIT_CONFIG_GLOBAL: join(scratch, "gitconfig"),
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Designkit Test",
+      GIT_AUTHOR_EMAIL: "test@example.invalid",
+      GIT_COMMITTER_NAME: "Designkit Test",
+      GIT_COMMITTER_EMAIL: "test@example.invalid",
       DESIGNKIT_TEST_NPM: mock,
       DESIGNKIT_TEST_NPM_CALLS: npmCalls,
       DESIGNKIT_TEST_FAIL_INSTALL: options.failInstall ? "1" : "",
@@ -71,12 +82,18 @@ async function runCreator(
   return { project, npmCalls, result };
 }
 
-test("the initializer installs dependencies and sets up Chromium by default", async () => {
-  const { npmCalls, result } = await runCreator();
+test("the initializer installs dependencies, sets up Chromium, and commits a ready project", async () => {
+  const { project, npmCalls, result } = await runCreator();
   expect((await result).stdout).toContain("Project ready.");
   expect(await readFile(npmCalls, "utf8")).toBe(
     "--workspaces=false install\n--workspaces=false run setup\n",
   );
+  expect(
+    (
+      await exec("git", ["log", "-1", "--format=%s"], { cwd: project })
+    ).stdout.trim(),
+  ).toBe("Initial commit");
+  expect(await readdir(join(project, "src"))).toEqual(["designkit.root.tsx"]);
 });
 
 test("the skip flag creates the project without running npm", async () => {
@@ -84,6 +101,25 @@ test("the skip flag creates the project without running npm", async () => {
   await result;
   expect(await readdir(project)).toContain("package.json");
   await expect(readFile(npmCalls)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readdir(project)).not.toContain(".git");
+  expect(await readdir(join(project, "src"))).toEqual(["designkit.root.tsx"]);
+});
+
+test("includes sample designs when requested", async () => {
+  const { project, result } = await runCreator({
+    skipSetup: true,
+    samples: true,
+  });
+  await result;
+  expect(await readdir(join(project, "src"))).toEqual([
+    "assets",
+    "designkit.root.tsx",
+    "designs",
+    "styles",
+  ]);
+  expect(
+    await readFile(join(project, "src/designkit.root.tsx"), "utf8"),
+  ).toContain("Field Notes");
 });
 
 test("failed install stops setup and preserves the project for a retry", async () => {
@@ -99,7 +135,10 @@ test("failed install stops setup and preserves the project for a retry", async (
 
 test("creates a self-contained starter project in a new directory", async () => {
   const project = join(scratch, "My designs");
-  const result = await scaffoldProject(project, { mode: "create" });
+  const result = await scaffoldProject(project, {
+    mode: "create",
+    includeSamples: true,
+  });
   expect(result.root).toBe(await realpath(project));
   expect(result.skipped).toEqual([]);
   expect(result.created).toEqual(
@@ -108,19 +147,19 @@ test("creates a self-contained starter project in a new directory", async () => 
       "AGENTS.md",
       "README.md",
       "designkit.config.ts",
-      "designkit.root.tsx",
+      "src/designkit.root.tsx",
       "package.json",
       "tsconfig.json",
-      "designs/social.design.tsx",
-      "styles/social.css",
-      "assets/orbit.svg",
-      "assets/space-grotesk-latin-700-normal.woff2",
-      "assets/space-grotesk-OFL.txt",
-      "assets/designkit-starter-MIT.txt",
+      "src/designs/social.design.tsx",
+      "src/styles/social.css",
+      "src/assets/orbit.svg",
+      "src/assets/space-grotesk-latin-700-normal.woff2",
+      "src/assets/space-grotesk-OFL.txt",
+      "src/assets/designkit-starter-MIT.txt",
     ]),
   );
   expect(await readFile(join(project, ".gitignore"), "utf8")).toContain(
-    "output/",
+    "outputs/",
   );
   const { name, version } = JSON.parse(await readFile(sdkManifest, "utf8"));
   expect(
@@ -133,7 +172,7 @@ test("creates a self-contained starter project in a new directory", async () => 
   expect(
     (
       await readFile(
-        join(project, "assets", "space-grotesk-latin-700-normal.woff2"),
+        join(project, "src/assets", "space-grotesk-latin-700-normal.woff2"),
       )
     )
       .subarray(0, 4)
@@ -169,8 +208,9 @@ test("init preserves a project manifest, existing design and user files", async 
     await writeFile(join(project, path), source);
   }
   const initial = await scaffoldProject(project, { mode: "init" });
-  expect(initial.created).toContain("assets/orbit.svg");
-  expect(initial.skipped).toEqual(Object.keys(existing).sort());
+  expect(initial.created).toEqual(["AGENTS.md", "tsconfig.json"]);
+  expect(initial.skipped).toEqual([".gitignore", "README.md", "package.json"]);
+  expect(await readdir(project)).not.toContain("designkit.config.ts");
   const second = await scaffoldProject(project, { mode: "init" });
   expect(second.created).toEqual([]);
   expect(second.skipped).toEqual(
@@ -186,10 +226,11 @@ test("init skips template files beneath a linked directory", async () => {
   const other = join(scratch, "other");
   await mkdir(project);
   await mkdir(other);
-  await symlink(other, join(project, "assets"), "junction");
+  await mkdir(join(project, "src"));
+  await symlink(other, join(project, "src/assets"), "junction");
   const result = await scaffoldProject(project, { mode: "init" });
-  expect(result.created).toContain("designs/social.design.tsx");
-  expect(result.skipped).toContain("assets/orbit.svg");
+  expect(result.created).toContain("src/designs/social.design.tsx");
+  expect(result.skipped).toContain("src/assets/orbit.svg");
   expect(await readdir(other)).toEqual([]);
 });
 

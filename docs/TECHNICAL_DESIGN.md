@@ -10,7 +10,7 @@ Start small: `packages/designkit` (public package with internal sdk/runtime/stud
 
 ## Public authoring contract
 
-The workspace has a single React entry, `designkit.root.tsx` by default. It exports a component that renders `<Root>` with `<Project>`, `<Page>`, and `<Frame>` declarations. Each declaration takes React props, and imported components and fragments can compose the hierarchy. [Authoring example](SDK.md#author-a-design)
+The workspace has a single React entry. New starters use `src/designkit.root.tsx` and configure it explicitly. It exports a component that renders `<Root>` with `<Project>`, `<Page>`, and `<Frame>` declarations. Each declaration takes React props, and imported components and fragments can compose the hierarchy. [Authoring example](SDK.md#author-a-design)
 
 The browser mounts the app with a React context for discovery or frame selection. Discovery reads validated metadata from the initial commit. Artboard children mount only on the selected render route. Nested frame IDs are discovered from the artwork DOM during list, check and export. Keep the catalog synchronous and local CSS scoped to artwork because the entry's import graph loads in each render document.
 
@@ -20,21 +20,23 @@ Frame props: id optional for nested containers, name, width/height (positive int
 
 ```
 my-designs/
-  designkit.root.tsx
-  designs/social.design.tsx
-  components/
-  assets/
-  styles/global.css
+  src/
+    designkit.root.tsx
+    designs/social.design.tsx
+    components/
+    assets/
+    styles/global.css
   designkit.config.ts
   package.json
   tsconfig.json
   AGENTS.md
   README.md
   .gitignore
-  output/  # generated, ignored by default
+  outputs/  # generated, ignored by default
+  .designkit-cache/  # export manifest, ignored by default
 ```
 
-Default config: entry `designkit.root.tsx`, output `output`, optional global CSS, Studio loopback host and auto port, export PNG 1x, quality 95, concurrency 2. Config optional; resolve paths relative to project root. Validate config and prevent output outside project unless explicitly supported later. User can use existing project via init; don't replace existing package.json scripts/files silently.
+The starter config uses `src/designkit.root.tsx` and `outputs/`. Existing workspaces without explicit settings can keep `designkit.root.tsx` and `output/`. Other defaults include optional global CSS, Studio loopback host and auto port, export PNG 1x, quality 95, concurrency 2. Config optional; resolve paths relative to project root. Validate config and prevent output outside project unless explicitly supported later. User can use existing project via init; don't replace existing package.json scripts/files silently.
 
 ## Discovery and runtime
 
@@ -58,7 +60,8 @@ designkit studio [--port 4173] [--no-open]
 designkit list [--json]
 designkit check [--json]
 designkit export [--project field-notes | --page field-notes/social | --frame field-notes/social/launch]
-  [--format png|jpeg|webp] [--scale 2] [--quality 90] [--json]
+  [--format png|jpeg|webp] [--scale 2] [--quality 90] [--force] [--json]
+designkit export-status --frame field-notes/social/launch [--json]
 designkit doctor [--json]
 ```
 
@@ -66,7 +69,7 @@ Mutually exclusive selection modes; repeatable frame option. `--watch` post-MVP.
 
 ## Studio scope
 
-Project and page sidebar, frame list/tree for SDK-identified frames, canvas, pan/zoom, fit to frame, source path, size/presets inspector, export selection. Auto-grid default; explicit x/y overrides visual placement only. Frame source path initially points to the app entry, line-accurate IDE navigation later. Lazy iframe rendering for larger pages; no general DOM layer-tree guarantee. Local export endpoint accepts validated IDs/settings only, bound to loopback, same-origin checks and per-session token for write actions; no arbitrary command/path endpoints. Disable mutation via GET. Studio errors shown per frame without crashing shell. Keyboard accessibility for navigation/zoom/export.
+Header navigation for projects and pages, a floating frame tree for SDK-identified frames on the Page canvas, and a floating selection inspector with dimensions, presets, and export. The panels sit in the lower corners at narrow widths. The canvas supports pan, zoom, and fitting the page or selection around the panels. Auto-grid default; explicit x/y overrides visual placement only. The header export uses the current view and configured presets. The inspector exports the selected frame with optional format and scale overrides and can copy the matching CLI command. CLI source paths and Studio diagnostics use the configured app entry. Lazy iframe rendering for larger pages; no general DOM layer-tree guarantee. Local export endpoint accepts validated IDs/settings only, bound to loopback, same-origin checks and per-session token for write actions; no arbitrary command/path endpoints. Disable mutation via GET. Studio errors shown per frame without crashing shell. Keyboard accessibility for navigation/zoom/export.
 
 ## Security and licenses
 

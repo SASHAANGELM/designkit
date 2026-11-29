@@ -31,3 +31,5 @@ The npm tarball installs Playwright as a dependency. The explicit `designkit set
 ## Example assets
 
 The bundled file `assets/space-grotesk-latin-700-normal.woff2` is the Latin Space Grotesk 700 face from `@fontsource/space-grotesk@5.3.0`. Copyright 2020 The Space Grotesk Project Authors. It is licensed under the SIL Open Font License 1.1, included alongside the file as `space-grotesk-OFL.txt`. The example's `orbit.svg` is original Designkit artwork under the project's MIT license. [Fontsource package](https://www.npmjs.com/package/@fontsource/space-grotesk/v/5.3.0) · [Space Grotesk OFL](https://github.com/floriankarsten/space-grotesk/blob/master/OFL.txt)
+
+The Studio wordmark uses the Space Grotesk Latin 300 and 700 faces under the same SIL Open Font License 1.1. The license text is included in the packaged starter assets.

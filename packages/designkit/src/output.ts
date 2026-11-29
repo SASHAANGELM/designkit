@@ -10,6 +10,14 @@ import {
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+export class OutputExistsError extends Error {
+  constructor(name: string) {
+    super(
+      `Untracked output already exists: ${name} (use --force to replace it)`,
+    );
+  }
+}
+
 export function isInside(root: string, target: string) {
   const rel = relative(root, target);
   return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
@@ -51,11 +59,9 @@ export async function outputPath(
   const existing = await lstat(full).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
   });
-  if (existing && (!overwrite || !existing.isFile())) {
-    throw new Error(
-      `Output already exists: ${name}${existing.isFile() ? " (use --overwrite to replace it)" : ""}`,
-    );
-  }
+  if (existing && !existing.isFile())
+    throw new Error(`Output already exists: ${name}`);
+  if (existing && !overwrite) throw new OutputExistsError(name);
   return full;
 }
 

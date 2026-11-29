@@ -24,7 +24,7 @@ const filePath = relativePath.refine(
 );
 
 const projectSchema = z.strictObject({
-  entry: filePath.default("designkit.root.tsx"),
+  entry: filePath.optional(),
   output: filePath.default("output"),
   globalCss: filePath.optional(),
   studio: z
@@ -35,7 +35,10 @@ const projectSchema = z.strictObject({
 });
 
 export type ProjectConfig = z.input<typeof projectSchema>;
-export type LoadedProject = z.output<typeof projectSchema> & { root: string };
+export type LoadedProject = z.output<typeof projectSchema> & {
+  root: string;
+  entry: string;
+};
 
 export async function projectFile(root: string, path: string) {
   const absolute = await realpath(resolve(root, path)).catch(
@@ -75,9 +78,25 @@ export async function loadProject(project: string): Promise<LoadedProject> {
         )
       : undefined;
     const config = projectSchema.parse(loaded?.config ?? {});
+    let entry = config.entry;
+    if (!entry) {
+      const hasEntry = async (path: string) =>
+        lstat(join(root, path)).then(
+          () => true,
+          (error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT") throw error;
+            return false;
+          },
+        );
+      entry =
+        !(await hasEntry("designkit.root.tsx")) &&
+        (await hasEntry("src/designkit.root.tsx"))
+          ? "src/designkit.root.tsx"
+          : "designkit.root.tsx";
+    }
     const globalCss =
       config.globalCss && (await projectFile(root, config.globalCss));
-    return { ...config, root, globalCss };
+    return { ...config, root, entry, globalCss };
   } catch (error) {
     const details = error instanceof Error ? error.message : String(error);
     throw new Error(`${filename}: ${details}`, { cause: error });
