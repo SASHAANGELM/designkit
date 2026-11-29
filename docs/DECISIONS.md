@@ -133,3 +133,9 @@ Before public release, choose and verify distinct registry names, confirm the co
 
 - Page view centers the frame group at 100% when it fits in the available canvas. Larger groups retain the top-left fit. The inspector copies the full selector for a single selected frame.
 - On macOS arm64, `pnpm build`, `pnpm lint`, `pnpm typecheck`, and `pnpm test` passed (50 tests). Chromium tests covered a small single frame, a fitting group, an oversized group, and the copied selector. The sample-based export and discovery assertions accommodate the extra newsletter frame in the local example. Visually inspected a 2160 × 2160 CLI export.
+
+## npm 0.2.0 release preparation
+
+- Both packages use version 0.2.0. The packed initializer and generated project pin the SDK at 0.2.0. The public registry listed SDK 0.1.0 and initializer 0.1.1 as their latest versions during preparation. Publish the SDK first so the initializer's dependency resolves. [pnpm workspace packages](https://pnpm.io/workspaces#publishing-workspace-packages)
+- On macOS arm64, the frozen install, build, lint, typecheck, and all 50 tests passed. Both archives passed `npm publish --dry-run --access public`. The packed initializer created blank and sample projects. The packed sample passed setup, typecheck, list, and check. Inspected its 2160 × 2160 PNG, verified the repeat export was cached, and opened the packaged Studio in Chromium with its bundled font. Hosted platform verification and publication remain pending.
+- Published both packages at 0.2.0 on November 29, 2026. Verified that npm's `latest` tags point to 0.2.0 and both public archives match the local release archives byte for byte. A fresh `npm create @sashaangelm/designkit@0.2.0 sample -- --yes --include-samples` from the public registry installed dependencies, ran Chromium setup, and made the initial Git commit. The project passed typecheck, exported a 2160 × 2160 PNG, and reused it on a second export.

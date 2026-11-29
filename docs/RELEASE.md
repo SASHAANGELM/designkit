@@ -1,6 +1,12 @@
 # npm release
 
-Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. Initializer 0.1.1 uses SDK 0.1.0.
+Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. For 0.2.0, both packages release together. The initializer and generated projects pin the SDK at 0.2.0.
+
+## 0.2.0 highlights
+
+- Studio adds project, page, and frame views, floating panels, frame multi-selection, and exports scoped to the current view or selected frames.
+- Exports reuse matching images and report which files were rendered or cached. Use `--force` to render again. Older per-image export metadata is migrated as images are re-exported.
+- The initializer offers recommended setup or files only, with optional samples. New projects keep designs in `src/` and export to `outputs/`.
 
 ## Try the packed release
 
@@ -36,7 +42,7 @@ If the SDK version is already public, run the packed initializer with automatic 
 (cd "$packs/auto-setup" && npm run export -- --frame field-notes/social/launch --scale 2)
 ```
 
-## Publish the initializer
+## Publish the SDK and initializer
 
 ### 1. Verify the release
 
@@ -58,22 +64,30 @@ npm login --registry "$registry"
 npm whoami --registry "$registry"
 ```
 
-Verify that the SDK dependency is available and that the new initializer version is available to publish. The SDK at 0.1.0 is already public.
+Check the registry for both target versions. Before publication, querying either exact version should report that it is unavailable.
 
 ```sh
-npm view "@sashaangelm/designkit@$sdk_version" version --registry "$registry"
-npm view @sashaangelm/create-designkit versions --registry "$registry"
+npm view "@sashaangelm/designkit@$sdk_version" version --registry "$registry" --prefer-online
+npm view "@sashaangelm/create-designkit@$create_version" version --registry "$registry" --prefer-online
 ```
 
-### 3. Inspect the initializer archive
+### 3. Inspect both archives
 
 ```sh
+npm publish --dry-run --access public --registry "$registry" "$sdk"
 npm publish --dry-run --access public --registry "$registry" "$initializer"
 ```
 
-### 4. Publish the initializer
+### 4. Publish in dependency order
 
-After maintainer approval, publish the initializer and complete npm's authentication prompt if it appears. npm may take several minutes to make the version available. [npm scoped public package documentation](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/) · [npm publish-time scanning](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
+After maintainer approval, publish the SDK first and wait until the registry returns its exact version. Then publish the initializer, which depends on that SDK version. Complete npm's authentication prompt if it appears. [npm publish documentation](https://docs.npmjs.com/cli/v11/commands/npm-publish/)
+
+```sh
+npm publish --access public --registry "$registry" "$sdk"
+npm view "@sashaangelm/designkit@$sdk_version" version --registry "$registry" --prefer-online
+```
+
+Once the SDK version is visible, run:
 
 ```sh
 npm publish --access public --registry "$registry" "$initializer"
