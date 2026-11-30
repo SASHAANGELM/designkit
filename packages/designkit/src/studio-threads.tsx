@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { formatAgentBrief } from "./agent-brief.js";
+import { formatThreadCopyPrompt } from "./agent-brief.js";
 import { agentThreadLimit, commentTextLimit } from "./thread-types.js";
 import type {
   AgentThreadSelection,
@@ -13,6 +13,7 @@ import type {
 } from "./thread-types.js";
 import { Button } from "./studio-ui/button.js";
 import { Icon } from "./studio-ui/icon.js";
+import { SidebarSectionHeading } from "./studio-ui/sidebar-section-heading.js";
 import {
   Popover,
   PopoverClose,
@@ -168,9 +169,11 @@ const menuItemClass =
 function ThreadMenu({
   label,
   children,
+  inPopup = false,
 }: {
   label: string;
   children: ReactNode;
+  inPopup?: boolean;
 }) {
   return (
     <Popover>
@@ -188,6 +191,7 @@ function ThreadMenu({
       <PopoverPortal>
         <PopoverContent
           data-thread-menu
+          data-thread-popup-menu={inPopup ? "" : undefined}
           aria-label={label}
           onOpenAutoFocus={undefined}
           align="end"
@@ -209,7 +213,7 @@ export function ThreadsPanel({
   numberOf,
   visible,
   expanded,
-  onToggleVisibility,
+  onToggle,
   onToggleSection,
   selected,
   draft,
@@ -232,7 +236,7 @@ export function ThreadsPanel({
   numberOf: (thread: DesignThread) => number;
   visible: boolean;
   expanded: Record<DesignThread["status"], boolean>;
-  onToggleVisibility: () => void;
+  onToggle: () => void;
   onToggleSection: (status: DesignThread["status"]) => void;
   selected?: DesignThread;
   draft?: ThreadAnchor;
@@ -292,7 +296,7 @@ export function ThreadsPanel({
   async function copy(items: DesignThread[], report = setFeedback) {
     try {
       await navigator.clipboard.writeText(
-        formatAgentBrief(items, ({ anchor }) => describe(anchor, true)),
+        formatThreadCopyPrompt(items, ({ anchor }) => describe(anchor, true)),
       );
       report("Agent brief copied.");
     } catch {
@@ -522,349 +526,342 @@ export function ThreadsPanel({
         }
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-1 pl-[7px]">
-        <h2 id="dk-threads-title" className="m-0 text-xs font-[670]">
-          Threads
-        </h2>
-        {threads.length > 0 && (
-          <div className="ml-auto flex gap-1">
-            {visible && (
-              <>
-                <Button
-                  variant="outline"
-                  className={iconButtonClass}
-                  title={placing ? "Cancel placement" : "Place pin"}
-                  aria-label={
-                    placing ? "Cancel pin placement" : "Place pin on canvas"
-                  }
-                  aria-pressed={placing}
-                  disabled={!store.threads || store.busy}
-                  onClick={onPlace}
-                >
-                  <Icon name="addComment" />
-                </Button>
-                <Button
-                  variant="outline"
-                  className={iconButtonClass}
-                  title="Copy open threads"
-                  aria-label="Copy open threads"
-                  disabled={!open.length}
-                  onClick={() => void copy(open)}
-                >
-                  <Icon name="copy" />
-                </Button>
-              </>
-            )}
+      <div className="flex items-center gap-1">
+        <SidebarSectionHeading
+          id="dk-threads-title"
+          label="Threads"
+          controls="dk-thread-content"
+          expanded={visible}
+          disabled={store.busy}
+          onToggle={() => {
+            setLaunchItems(undefined);
+            onToggle();
+          }}
+        />
+        {visible && (
+          <div className="flex gap-1">
             <Button
               variant="outline"
               className={iconButtonClass}
               title={
-                visible ? "Hide threads and pins" : "Show threads and pins"
+                placing
+                  ? "Cancel placement"
+                  : threads.length
+                    ? "Place pin"
+                    : "Create thread"
               }
               aria-label={
-                visible ? "Hide threads and pins" : "Show threads and pins"
+                placing
+                  ? "Cancel pin placement"
+                  : threads.length
+                    ? "Place pin on canvas"
+                    : "Create thread"
               }
-              aria-expanded={visible}
-              aria-controls="dk-thread-groups"
-              disabled={store.busy}
-              onClick={onToggleVisibility}
+              aria-pressed={placing}
+              disabled={!store.threads || store.busy || Boolean(store.error)}
+              onClick={onPlace}
             >
-              <Icon name={visible ? "eye" : "eyeOff"} />
+              <Icon name="addComment" />
             </Button>
+            {threads.length > 0 && (
+              <Button
+                variant="outline"
+                className={iconButtonClass}
+                title="Copy open threads"
+                aria-label="Copy open threads"
+                disabled={!open.length}
+                onClick={() => void copy(open)}
+              >
+                <Icon name="copy" />
+              </Button>
+            )}
           </div>
         )}
       </div>
-      {visible && checkedOpen.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          <Button variant="ghost" onClick={() => void copy(checkedOpen)}>
-            Copy selected
-          </Button>
-          {launcher?.name && (
-            <Button
-              variant="ghost"
-              disabled={
-                store.busy ||
-                launcher.running ||
-                checkedOpen.length > agentThreadLimit
-              }
-              onClick={() => {
-                setLaunchFromPopup(false);
-                setLaunchItems(checkedOpen);
-              }}
-            >
-              Run selected in agent
+      <div
+        id="dk-thread-content"
+        className={visible ? "grid gap-[7px]" : "hidden"}
+      >
+        {checkedOpen.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            <Button variant="ghost" onClick={() => void copy(checkedOpen)}>
+              Copy selected
             </Button>
+            {launcher?.name && (
+              <Button
+                variant="ghost"
+                disabled={
+                  store.busy ||
+                  launcher.running ||
+                  checkedOpen.length > agentThreadLimit
+                }
+                onClick={() => {
+                  setLaunchFromPopup(false);
+                  setLaunchItems(checkedOpen);
+                }}
+              >
+                Run selected in agent
+              </Button>
+            )}
+          </div>
+        )}
+        {launcher?.error && (
+          <p className="m-0" role="alert">
+            {launcher.error}
+          </p>
+        )}
+        {launcher?.running && (
+          <p className="m-0 text-studio-muted" role="status">
+            {launcher.name} launcher is running.
+          </p>
+        )}
+        {checkedOpen.length > agentThreadLimit && (
+          <p className="m-0 text-studio-muted">
+            Run up to {agentThreadLimit} threads at a time.
+          </p>
+        )}
+        {!launchFromPopup && confirmLaunch}
+        {placing && (
+          <p className="m-0 text-studio-muted" role="status">
+            {moving
+              ? "Click a frame or the canvas to move the pin."
+              : "Click a frame or the canvas to place a pin."}
+          </p>
+        )}
+        {store.error && (
+          <p className="m-0" role="alert">
+            {store.error}{" "}
+            <Button variant="ghost" onClick={store.refresh}>
+              Reload threads
+            </Button>
+          </p>
+        )}
+        {!store.threads && !store.error && (
+          <p className="m-0 text-studio-muted">Loading threads…</p>
+        )}
+        {feedback && (
+          <p className="m-0 text-studio-muted" role="status">
+            {feedback}
+          </p>
+        )}
+        {visible && anchor && (!moving || draft) && (
+          <ThreadPopup
+            key={draft ? "draft" : selected?.id}
+            viewport={viewport}
+            sidebar={sidebar}
+            inspector={inspector}
+            point={screenPoint}
+            title={
+              draft
+                ? moving
+                  ? "Move pin"
+                  : "New thread"
+                : selectedNumber
+                  ? `Thread ${selectedNumber}`
+                  : "Thread conversation"
+            }
+            focusComposer={Boolean(draft && !moving)}
+            actions={
+              !draft &&
+              selected &&
+              actionsFor(
+                latest && latest.revision === selected.revision
+                  ? latest
+                  : selected,
+                true,
+              )
+            }
+            resolved={!draft && selected?.status === "resolved"}
+            onClose={() => {
+              if (store.busy) return;
+              if (draft) onCancelDraft();
+              else select();
+            }}
+            onOutsideClick={() => {
+              if (!store.busy) {
+                setPopupFeedback("");
+                setLaunchItems(undefined);
+                onDismiss();
+              }
+            }}
+          >
+            {stale && (
+              <div className="px-3 pt-2" role="alert">
+                {latest
+                  ? "This thread changed on disk."
+                  : "This thread was removed from disk."}{" "}
+                <Button variant="ghost" onClick={() => select(latest)}>
+                  {latest ? "Load latest thread" : "Dismiss"}
+                </Button>
+              </div>
+            )}
+            {store.error && (
+              <p className="m-0 px-3 pt-2" role="alert">
+                {store.error}
+              </p>
+            )}
+            {moving && draft && selected ? (
+              <div className="grid gap-2 p-3">
+                <strong>New pin · {describe(draft).label}</strong>
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    disabled={stale || store.busy}
+                    onClick={async () => {
+                      const result = await store.save({
+                        action: "reattach",
+                        id: selected.id,
+                        revision: selected.revision,
+                        anchor: draft,
+                      });
+                      if (result) onSaved(result);
+                    }}
+                  >
+                    Save pin position
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={store.busy}
+                    onClick={onCancelDraft}
+                  >
+                    Cancel move
+                  </Button>
+                </div>
+              </div>
+            ) : draft ? (
+              <form
+                className="grid gap-2 p-3"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const text = new FormData(event.currentTarget).get("text");
+                  if (store.busy || typeof text !== "string" || !text.trim())
+                    return;
+                  const result = await store.save({
+                    action: "create",
+                    anchor: draft,
+                    text,
+                  });
+                  if (result) onSaved(result);
+                }}
+              >
+                <strong>{describe(draft).label}</strong>
+                <label className="grid gap-1">
+                  <span className="sr-only">Opening comment</span>
+                  <textarea
+                    name="text"
+                    placeholder="Write a comment…"
+                    className={textareaClass}
+                    maxLength={commentTextLimit}
+                    required
+                    disabled={store.busy}
+                  />
+                </label>
+                <div className="flex justify-end gap-1">
+                  <Button
+                    type="submit"
+                    className={composerButtonClass}
+                    disabled={store.busy}
+                  >
+                    Post comment
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={store.busy}
+                    onClick={onCancelDraft}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              selected && (
+                <>
+                  {describe(anchor).warning && (
+                    <p className="m-0 px-3 pt-2 text-studio-muted">
+                      {describe(anchor).warning}
+                    </p>
+                  )}
+                  {popupFeedback && (
+                    <p
+                      className="m-0 px-3 pt-2 text-studio-muted"
+                      role="status"
+                    >
+                      {popupFeedback}
+                    </p>
+                  )}
+                  {launchFromPopup && confirmLaunch && (
+                    <div className="p-2">{confirmLaunch}</div>
+                  )}
+                  <ThreadConversation
+                    key={selected.id}
+                    selected={selected}
+                    latest={latest}
+                    stale={stale}
+                    busy={store.busy}
+                    save={store.save}
+                    onSaved={onSaved}
+                  />
+                </>
+              )
+            )}
+          </ThreadPopup>
+        )}
+        <div hidden={!threads.length}>
+          {(
+            [
+              ["open", "Open", open],
+              ["resolved", "Resolved", resolved],
+            ] as const
+          ).map(
+            ([status, label, items]) =>
+              items.length > 0 && (
+                <div
+                  key={status}
+                  className="mt-[7px] first:mt-0 [&+div]:border-0 [&+div]:border-t [&+div]:border-solid [&+div]:border-studio-border [&+div]:pt-[7px]"
+                >
+                  <div className="flex items-center gap-1">
+                    <h3 className="m-0 min-w-0 flex-1 text-[13px] font-normal">
+                      <Button
+                        variant="plain"
+                        className="flex min-h-7 w-full items-center gap-1.5 rounded-[5px] px-[7px] hover:bg-studio-surface [&>svg]:size-[13px] [&>svg]:-rotate-90 [&>svg]:text-studio-muted aria-expanded:[&>svg]:rotate-0"
+                        aria-expanded={expanded[status]}
+                        aria-controls={`dk-thread-group-${status}`}
+                        onClick={() => onToggleSection(status)}
+                      >
+                        <Icon name="chevron" />
+                        {label}
+                        <span className="ms-auto text-studio-muted tabular-nums">
+                          {items.length}
+                        </span>
+                      </Button>
+                    </h3>
+                    {status === "open" && expanded.open && (
+                      <Button
+                        variant="plain"
+                        className="grid size-6 shrink-0 place-items-center rounded-[5px] text-studio-muted hover:bg-studio-surface aria-pressed:bg-studio-accent-surface"
+                        title="Select threads"
+                        aria-label="Select threads"
+                        aria-pressed={selecting}
+                        onClick={() => {
+                          setSelecting(!selecting);
+                          setChecked([]);
+                        }}
+                      >
+                        <Icon name="select" />
+                      </Button>
+                    )}
+                  </div>
+                  <div
+                    id={`dk-thread-group-${status}`}
+                    hidden={!expanded[status]}
+                    className="mt-[3px]"
+                  >
+                    {threadRows(items)}
+                  </div>
+                </div>
+              ),
           )}
         </div>
-      )}
-      {launcher?.error && (
-        <p className="m-0" role="alert">
-          {launcher.error}
-        </p>
-      )}
-      {launcher?.running && (
-        <p className="m-0 text-studio-muted" role="status">
-          {launcher.name} launcher is running.
-        </p>
-      )}
-      {checkedOpen.length > agentThreadLimit && (
-        <p className="m-0 text-studio-muted">
-          Run up to {agentThreadLimit} threads at a time.
-        </p>
-      )}
-      {visible && !launchFromPopup && confirmLaunch}
-      {placing && (
-        <p className="m-0 text-studio-muted" role="status">
-          {moving
-            ? "Click a frame or the canvas to move the pin."
-            : "Click a frame or the canvas to place a pin."}
-        </p>
-      )}
-      {store.error && (
-        <p className="m-0" role="alert">
-          {store.error}{" "}
-          <Button variant="ghost" onClick={store.refresh}>
-            Reload threads
-          </Button>
-        </p>
-      )}
-      {!store.threads && !store.error && (
-        <p className="m-0 text-studio-muted">Loading threads…</p>
-      )}
-      {feedback && (
-        <p className="m-0 text-studio-muted" role="status">
-          {feedback}
-        </p>
-      )}
-      {visible && anchor && (!moving || draft) && (
-        <ThreadPopup
-          key={draft ? "draft" : selected?.id}
-          viewport={viewport}
-          sidebar={sidebar}
-          inspector={inspector}
-          point={screenPoint}
-          title={
-            draft
-              ? moving
-                ? "Move pin"
-                : "New thread"
-              : selectedNumber
-                ? `Thread ${selectedNumber}`
-                : "Thread conversation"
-          }
-          focusComposer={Boolean(draft && !moving)}
-          actions={
-            !draft &&
-            selected &&
-            actionsFor(
-              latest && latest.revision === selected.revision
-                ? latest
-                : selected,
-              true,
-            )
-          }
-          resolved={!draft && selected?.status === "resolved"}
-          onClose={() => {
-            if (store.busy) return;
-            if (draft) onCancelDraft();
-            else select();
-          }}
-          onOutsideClick={() => {
-            if (!store.busy) {
-              setPopupFeedback("");
-              setLaunchItems(undefined);
-              onDismiss();
-            }
-          }}
-        >
-          {stale && (
-            <div className="px-3 pt-2" role="alert">
-              {latest
-                ? "This thread changed on disk."
-                : "This thread was removed from disk."}{" "}
-              <Button variant="ghost" onClick={() => select(latest)}>
-                {latest ? "Load latest thread" : "Dismiss"}
-              </Button>
-            </div>
-          )}
-          {store.error && (
-            <p className="m-0 px-3 pt-2" role="alert">
-              {store.error}
-            </p>
-          )}
-          {moving && draft && selected ? (
-            <div className="grid gap-2 p-3">
-              <strong>New pin · {describe(draft).label}</strong>
-              <div className="flex flex-wrap gap-1">
-                <Button
-                  disabled={stale || store.busy}
-                  onClick={async () => {
-                    const result = await store.save({
-                      action: "reattach",
-                      id: selected.id,
-                      revision: selected.revision,
-                      anchor: draft,
-                    });
-                    if (result) onSaved(result);
-                  }}
-                >
-                  Save pin position
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={store.busy}
-                  onClick={onCancelDraft}
-                >
-                  Cancel move
-                </Button>
-              </div>
-            </div>
-          ) : draft ? (
-            <form
-              className="grid gap-2 p-3"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                const text = new FormData(event.currentTarget).get("text");
-                if (store.busy || typeof text !== "string" || !text.trim())
-                  return;
-                const result = await store.save({
-                  action: "create",
-                  anchor: draft,
-                  text,
-                });
-                if (result) onSaved(result);
-              }}
-            >
-              <strong>{describe(draft).label}</strong>
-              <label className="grid gap-1">
-                <span className="sr-only">Opening comment</span>
-                <textarea
-                  name="text"
-                  placeholder="Write a comment…"
-                  className={textareaClass}
-                  maxLength={commentTextLimit}
-                  required
-                  disabled={store.busy}
-                />
-              </label>
-              <div className="flex justify-end gap-1">
-                <Button
-                  type="submit"
-                  className={composerButtonClass}
-                  disabled={store.busy}
-                >
-                  Post comment
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={store.busy}
-                  onClick={onCancelDraft}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          ) : (
-            selected && (
-              <>
-                {describe(anchor).warning && (
-                  <p className="m-0 px-3 pt-2 text-studio-muted">
-                    {describe(anchor).warning}
-                  </p>
-                )}
-                {popupFeedback && (
-                  <p className="m-0 px-3 pt-2 text-studio-muted" role="status">
-                    {popupFeedback}
-                  </p>
-                )}
-                {launchFromPopup && confirmLaunch && (
-                  <div className="p-2">{confirmLaunch}</div>
-                )}
-                <ThreadConversation
-                  key={selected.id}
-                  selected={selected}
-                  latest={latest}
-                  stale={stale}
-                  busy={store.busy}
-                  save={store.save}
-                  onSaved={onSaved}
-                />
-              </>
-            )
-          )}
-        </ThreadPopup>
-      )}
-      <div id="dk-thread-groups" hidden={!visible || !threads.length}>
-        {(
-          [
-            ["open", "Open", open],
-            ["resolved", "Resolved", resolved],
-          ] as const
-        ).map(
-          ([status, label, items]) =>
-            items.length > 0 && (
-              <div
-                key={status}
-                className="mt-[7px] first:mt-0 [&+div]:border-0 [&+div]:border-t [&+div]:border-solid [&+div]:border-studio-border [&+div]:pt-[7px]"
-              >
-                <div className="flex items-center gap-1">
-                  <h3 className="m-0 min-w-0 flex-1 text-[13px] font-normal">
-                    <Button
-                      variant="plain"
-                      className="flex min-h-7 w-full items-center gap-1.5 rounded-[5px] px-[7px] hover:bg-studio-surface [&>svg]:size-[13px] [&>svg]:-rotate-90 [&>svg]:text-studio-muted aria-expanded:[&>svg]:rotate-0"
-                      aria-expanded={expanded[status]}
-                      aria-controls={`dk-thread-group-${status}`}
-                      onClick={() => onToggleSection(status)}
-                    >
-                      <Icon name="chevron" />
-                      {label}
-                      <span className="ms-auto text-studio-muted tabular-nums">
-                        {items.length}
-                      </span>
-                    </Button>
-                  </h3>
-                  {status === "open" && expanded.open && (
-                    <Button
-                      variant="plain"
-                      className="grid size-6 shrink-0 place-items-center rounded-[5px] text-studio-muted hover:bg-studio-surface aria-pressed:bg-studio-accent-surface"
-                      title="Select threads"
-                      aria-label="Select threads"
-                      aria-pressed={selecting}
-                      onClick={() => {
-                        setSelecting(!selecting);
-                        setChecked([]);
-                      }}
-                    >
-                      <Icon name="select" />
-                    </Button>
-                  )}
-                </div>
-                <div
-                  id={`dk-thread-group-${status}`}
-                  hidden={!expanded[status]}
-                  className="mt-[3px]"
-                >
-                  {threadRows(items)}
-                </div>
-              </div>
-            ),
-        )}
       </div>
-      {store.threads && !threads.length && !store.error && (
-        <Button
-          variant="outline"
-          aria-pressed={placing}
-          className="mx-[7px] min-h-[30px] justify-self-start px-[9px] font-normal"
-          disabled={store.busy}
-          onClick={() => {
-            if (!visible) onToggleVisibility();
-            onPlace();
-          }}
-        >
-          <Icon name="addComment" />
-          {placing ? "Cancel placement" : "Create thread"}
-        </Button>
-      )}
     </section>
   );
 }
@@ -1020,21 +1017,31 @@ function ThreadPopup({
   }, [viewport, sidebar, inspector, point?.x, point?.y]);
 
   useEffect(() => {
-    function dismiss(event: MouseEvent) {
+    function handleOutside(event: MouseEvent) {
       const target = event.target;
-      if (!(target instanceof Element) || popup.current?.contains(target))
+      if (
+        !(target instanceof Element) ||
+        popup.current?.contains(target) ||
+        target.closest("[data-thread-popup-menu]")
+      )
         return;
+      const hasDraft = Array.from(
+        popup.current?.querySelectorAll("textarea") ?? [],
+      ).some((field) => field.value !== (field.dataset.savedText ?? ""));
+      if (hasDraft) {
+        // Outside controls can also close or replace the popup themselves.
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (target.closest("[data-thread-trigger], [data-thread-menu]")) return;
-      onOutsideClick();
+      if (event.type === "pointerdown" || event.detail === 0) onOutsideClick();
     }
-    function dismissKeyboardClick(event: MouseEvent) {
-      if (event.detail === 0) dismiss(event);
-    }
-    document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("click", dismissKeyboardClick, true);
+    document.addEventListener("pointerdown", handleOutside, true);
+    document.addEventListener("click", handleOutside, true);
     return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("click", dismissKeyboardClick, true);
+      document.removeEventListener("pointerdown", handleOutside, true);
+      document.removeEventListener("click", handleOutside, true);
     };
   }, [onOutsideClick]);
 
@@ -1073,7 +1080,11 @@ function ThreadPopup({
             Resolved
           </span>
         )}
-        {actions && <ThreadMenu label="Thread actions">{actions}</ThreadMenu>}
+        {actions && (
+          <ThreadMenu label="Thread actions" inPopup>
+            {actions}
+          </ThreadMenu>
+        )}
       </header>
       {children}
     </section>,
@@ -1160,7 +1171,7 @@ function ThreadConversation({
                   {comment.author === "agent" ? "Agent" : "User"}
                 </strong>
                 <div className="absolute -top-1 end-0">
-                  <ThreadMenu label={`${label} actions`}>
+                  <ThreadMenu label={`${label} actions`} inPopup>
                     <PopoverClose asChild>
                       <Button
                         variant="plain"
@@ -1213,6 +1224,10 @@ function ThreadConversation({
                         autoFocus
                         className={textareaClass}
                         maxLength={commentTextLimit}
+                        data-saved-text={editing.original.replace(
+                          /\r\n?/g,
+                          "\n",
+                        )}
                         value={editing.text}
                         onChange={(event) =>
                           setEditing({ ...editing, text: event.target.value })

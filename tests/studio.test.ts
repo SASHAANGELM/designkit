@@ -229,9 +229,15 @@ test("lays out the Studio workspace and exports from the header", async () => {
       expect(await sourceLink.getAttribute("href")).toMatch(
         /^vscode:\/\/file\/.*\/src\/designs\/social\.design\.tsx:41:7$/,
       );
-      await inspector
-        .getByRole("button", { name: "Copy source location" })
-        .click();
+      const copySource = inspector.getByRole("button", {
+        name: "Copy source location",
+      });
+      const copySourceBox = (await copySource.boundingBox())!;
+      const sourceLinkBox = (await sourceLink.boundingBox())!;
+      expect(sourceLinkBox.y).toBeCloseTo(copySourceBox.y);
+      expect(sourceLinkBox.x).toBeGreaterThan(copySourceBox.x);
+      expect(await sourceLink.textContent()).toBe("");
+      await copySource.click();
       expect(
         await page.evaluate(() => sessionStorage.getItem("copiedCommand")),
       ).toBe(launchSource);
@@ -437,12 +443,32 @@ test("lays out the Studio workspace and exports from the header", async () => {
       expect(
         await navigation.getByRole("button", { name: "Switch frame" }).count(),
       ).toBe(0);
-      await inspector.getByRole("button", { name: "Open frame" }).click();
+      const frameTitle = inspector.getByRole("heading", {
+        name: "Launch post",
+        exact: true,
+      });
+      const openFrame = inspector.getByRole("button", { name: "Open frame" });
+      expect(
+        await inspector
+          .getByRole("heading", { name: "Frame", exact: true })
+          .count(),
+      ).toBe(0);
+      expect(await openFrame.textContent()).toBe("");
+      expect((await openFrame.boundingBox())!.x).toBeGreaterThan(
+        (await frameTitle.boundingBox())!.x,
+      );
+      await openFrame.press("Enter");
       await navigation
         .getByRole("button", { name: "Frame: Launch post" })
         .waitFor();
       expect(await artboards.count()).toBe(1);
-      expect(await frameList.count()).toBe(0);
+      await badge.waitFor();
+      expect(
+        await frameList
+          .getByRole("button", { name: "Launch post", exact: true })
+          .count(),
+      ).toBe(0);
+      expect(await openFrame.count()).toBe(0);
       expect(
         await canvas.evaluate((node) => getComputedStyle(node).backgroundImage),
       ).toBe("none");
@@ -476,10 +502,16 @@ test("lays out the Studio workspace and exports from the header", async () => {
         .getByRole("button", { name: "Banner", exact: true })
         .click();
       expect(await artboards.getAttribute("data-artboard")).toBe("banner");
+      expect(await frameList.count()).toBe(0);
       // History navigation is within the shell, even after iframes have loaded.
       await page.evaluate(() => history.back());
       await page.getByRole("button", { name: "Frame: Launch post" }).waitFor();
       expect(await artboards.getAttribute("data-artboard")).toBe("launch");
+      await badge.click();
+      await inspector
+        .getByRole("heading", { name: "Field notes badge" })
+        .waitFor();
+      expect(await badge.getAttribute("aria-current")).toBe("true");
       await navigation
         .getByRole("button", { name: "Page: Social Media" })
         .click();
@@ -506,14 +538,19 @@ test("lays out the Studio workspace and exports from the header", async () => {
       await page
         .getByRole("button", { name: "Fit selected frame", exact: true })
         .click();
-      const artboard = (await active.boundingBox())!;
-      expect(artboard.y + artboard.height).toBeLessThan(
-        Math.min(mobileFrames.y, mobileInspector.y),
-      );
+      await expect
+        .poll(async () => {
+          const artboard = (await active.boundingBox())!;
+          return artboard.y + artboard.height;
+        })
+        .toBeLessThan(Math.min(mobileFrames.y, mobileInspector.y));
       const toolbar = (await page.getByLabel("Canvas controls").boundingBox())!;
-      expect(
-        (await active.locator("[data-artboard-label]").boundingBox())!.y,
-      ).toBeGreaterThan(toolbar.y + toolbar.height);
+      await expect
+        .poll(
+          async () =>
+            (await active.locator("[data-artboard-label]").boundingBox())?.y,
+        )
+        .toBeGreaterThan(toolbar.y + toolbar.height);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(390);
@@ -573,10 +610,9 @@ test("updates Studio discovery on source edits, additions and deletions", async 
         .waitFor();
       await workspace.locator("[data-artboard]").dblclick();
       await navigation.getByRole("button", { name: "Switch frame" }).click();
-      const badge = page.getByRole("button", {
-        name: "Field notes badge",
-        exact: true,
-      });
+      const badge = page
+        .getByRole("dialog", { name: "Switch frame" })
+        .getByRole("button", { name: "Field notes badge", exact: true });
       await badge.press("Enter");
       const inspector = page.getByRole("complementary", { name: "Inspector" });
       await inspector
@@ -591,7 +627,7 @@ test("updates Studio discovery on source edits, additions and deletions", async 
       const zoom = page.getByLabel("Zoom level");
       const before = await zoom.textContent();
       await page.getByRole("button", { name: "Zoom in" }).press("Enter");
-      expect(await zoom.textContent()).not.toBe(before);
+      await expect.poll(() => zoom.textContent()).not.toBe(before);
       await page
         .getByRole("button", { name: "Export selected" })
         .press("Enter");
@@ -890,10 +926,14 @@ test("selects artboards by their labels, exports only the selection, and changes
 
       await zoom.click();
       await page.getByRole("button", { name: "100%", exact: true }).click();
+      await expect
+        .poll(
+          async () =>
+            (await canvas.locator('[data-artboard="launch"]').boundingBox())
+              ?.width,
+        )
+        .toBeCloseTo(1080);
       expect((await zoom.textContent())?.trim()).toBe("100%");
-      expect(
-        (await canvas.locator('[data-artboard="launch"]').boundingBox())?.width,
-      ).toBeCloseTo(1080);
       await zoom.press("Enter");
       const choices = page.getByRole("dialog", { name: "Zoom options" });
       await page.keyboard.press("Tab");
@@ -909,7 +949,9 @@ test("selects artboards by their labels, exports only the selection, and changes
       await expect
         .poll(() => zoom.evaluate((node) => node === document.activeElement))
         .toBe(true);
-      expect((await zoom.textContent())?.trim()).not.toBe("100%");
+      await expect
+        .poll(async () => (await zoom.textContent())?.trim())
+        .not.toBe("100%");
       await page.emulateMedia({ reducedMotion: "reduce" });
       const transformImmediately = await world.evaluate(
         (node) => (node as HTMLElement).style.transform,
@@ -1062,6 +1104,15 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
       await page
         .getByRole("button", { name: "Field notes badge", exact: true })
         .waitFor();
+      const threadsToggle = panel.getByRole("button", {
+        name: "Threads",
+        exact: true,
+      });
+      await threadsToggle.click();
+      expect(
+        await panel.getByRole("button", { name: "Create thread" }).count(),
+      ).toBe(0);
+      await threadsToggle.click();
       await buttons.getByRole("button", { name: "Zoom out" }).click();
       await panel
         .getByRole("button", { name: "Create thread", exact: true })
@@ -1076,6 +1127,15 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
         await opener.evaluate((input) => input === document.activeElement),
       ).toBe(true);
       await opener.fill("Give the badge more space.");
+      const crumb = page.getByRole("button", {
+        name: "Page: Social Media",
+        exact: true,
+      });
+      await crumb.click();
+      expect(await opener.inputValue()).toBe("Give the badge more space.");
+      await threadsToggle.click();
+      expect(await threadsToggle.getAttribute("aria-expanded")).toBe("true");
+      expect(await opener.inputValue()).toBe("Give the badge more space.");
       await draft.getByRole("button", { name: "Post comment" }).click();
       await popup.getByRole("heading", { name: "Thread 1" }).waitFor();
       const sendReply = popup.getByRole("button", {
@@ -1085,19 +1145,38 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
       expect(await sendReply.isDisabled()).toBe(true);
       await popup.getByRole("button", { name: "Thread actions" }).click();
       await page.getByRole("button", { name: "Copy thread prompt" }).click();
-      expect(
-        await page.evaluate(() => sessionStorage.getItem("agentBrief")),
-      ).toContain("Frame: field-notes/social/launch/badge");
-      expect(
-        await page.evaluate(() => sessionStorage.getItem("agentBrief")),
-      ).toContain("Give the badge more space.");
+      const single = await page.evaluate(() =>
+        sessionStorage.getItem("agentBrief"),
+      );
+      expect(single).toContain("Read the thread’s full conversation");
+      expect(single).toContain(
+        "Post one concise agent reply in the selected thread",
+      );
+      expect(single).toContain("Frame: field-notes/social/launch/badge");
+      expect(single).toMatch(
+        /Source: src\/designs\/social\.design\.tsx:\d+:\d+/,
+      );
 
-      await panel.getByRole("button", { name: "Place pin on canvas" }).click();
       const canvas = page.getByRole("region", {
         name: "Design canvas",
         exact: false,
       });
       const canvasBox = (await canvas.boundingBox())!;
+      const clickCanvasBackground = () =>
+        page.mouse.click(canvasBox.x + canvasBox.width - 12, canvasBox.y + 15);
+      await popup
+        .getByRole("button", { name: "Opening comment actions" })
+        .click();
+      await page.getByRole("button", { name: "Edit opening comment" }).click();
+      const editor = popup.getByRole("textbox", { name: "Opening comment" });
+      await editor.fill("Unsaved changes");
+      await clickCanvasBackground();
+      expect(await editor.inputValue()).toBe("Unsaved changes");
+      await editor.fill("Give the badge more space.");
+      await clickCanvasBackground();
+      await popup.waitFor({ state: "hidden" });
+
+      await panel.getByRole("button", { name: "Place pin on canvas" }).click();
       await page.mouse.click(
         canvasBox.x + canvasBox.width / 2,
         canvasBox.y + 15,
@@ -1125,12 +1204,17 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
       });
       expect(frame.anchor.x).toBeCloseTo(60, 0);
       expect(frame.anchor.y).toBeCloseTo(28, 0);
-      expect(
-        threads.find(
-          (comment: { anchor: { kind: string } }) =>
-            comment.anchor.kind === "page",
-        ),
-      ).toMatchObject({
+      expect(single).toContain(
+        `Thread ${frame.id}\nFrame: ${frame.anchor.selector}\nPin: (${frame.anchor.x}, ${frame.anchor.y}) CSS px from the frame origin\nFrame at capture: 264 × 56 CSS px`,
+      );
+      expect(single).toContain(
+        `User (${frame.createdAt}):\nGive the badge more space.`,
+      );
+      const pageThread = threads.find(
+        (comment: { anchor: { kind: string } }) =>
+          comment.anchor.kind === "page",
+      );
+      expect(pageThread).toMatchObject({
         anchor: {
           selector: "field-notes/social",
           x: expect.any(Number),
@@ -1138,6 +1222,29 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
         },
         text: "Add a story version here.",
       });
+      await panel.getByRole("button", { name: "Copy open threads" }).click();
+      const batch = await page.evaluate(() =>
+        sessionStorage.getItem("agentBrief"),
+      );
+      expect(batch).toContain("Read each thread’s full conversation");
+      expect(batch).toContain(
+        "Batch-export the affected frames with repeatable `--frame` flags",
+      );
+      expect(batch).toContain(
+        "Post one concise agent reply per selected thread",
+      );
+      expect(batch).toContain(
+        "`npx designkit threads reply <thread-id> --body-file <path>`",
+      );
+      expect(batch).toContain(
+        `Thread ${frame.id}\nFrame: ${frame.anchor.selector}`,
+      );
+      expect(batch).toContain(
+        `Thread ${pageThread.id}\nPage: field-notes/social\nPin: (${pageThread.anchor.x}, ${pageThread.anchor.y}) CSS px from the page origin`,
+      );
+      expect(batch).toContain(
+        `User (${pageThread.createdAt}):\nAdd a story version here.`,
+      );
 
       const pin = page.getByRole("button", {
         name: "Thread pin 1",
@@ -1240,6 +1347,10 @@ test("saves exact frame and page pins and copies an agent brief", async () => {
       await popup
         .getByRole("textbox", { name: "Reply" })
         .fill("A follow-up from a narrow viewport.");
+      await crumb.press("Enter");
+      expect(
+        await popup.getByRole("textbox", { name: "Reply" }).inputValue(),
+      ).toBe("A follow-up from a narrow viewport.");
       await popup.getByRole("button", { name: "Reply", exact: true }).click();
       await popup
         .getByText("A follow-up from a narrow viewport.", { exact: true })
@@ -1324,17 +1435,28 @@ test("resets the page and fits threads to their frames, including in focused vie
       )?.split(" ")[1];
       expect(bannerNumber).toMatch(/^[1-3]$/);
       await frames.getByRole("button", { name: "Field notes badge" }).waitFor();
+      const framesToggle = frames.getByRole("button", {
+        name: "Frames",
+        exact: true,
+      });
+      const threadsToggle = panel.getByRole("button", {
+        name: "Threads",
+        exact: true,
+      });
+      await framesToggle.press("Space");
+      expect(await framesToggle.getAttribute("aria-expanded")).toBe("false");
+      expect(
+        await frames.getByRole("button", { name: "Field notes badge" }).count(),
+      ).toBe(0);
+      expect(await threadsToggle.getAttribute("aria-expanded")).toBe("true");
+      await framesToggle.press("Enter");
+      await frames.getByRole("button", { name: "Field notes badge" }).waitFor();
       const initial = await launch.boundingBox();
       expect(
         await toolbar
           .getByRole("button", { name: "Threads", exact: true })
           .count(),
       ).toBe(0);
-      await toolbar.getByRole("button", { name: "Zoom in" }).click();
-      await crumb.click();
-      await expect.poll(() => launch.boundingBox()).toEqual(initial);
-
-      // Record the frame transform during thread selection to check that it interpolates.
       const transform = launch.locator("..");
       const recorded = await transform.evaluateHandle((element) => {
         const values = new Set<string>();
@@ -1347,13 +1469,31 @@ test("resets the page and fits threads to their frames, including in focused vie
         });
         return values;
       });
+      await toolbar.getByRole("button", { name: "Zoom in" }).click();
+      await expect
+        .poll(() => recorded.evaluate((values) => values.size))
+        .toBeGreaterThan(1);
+      await crumb.click();
+      await expect.poll(() => launch.boundingBox()).toEqual(initial);
+
+      await recorded.evaluate((values) => values.clear());
       await row.click();
       await popup.waitFor();
       await expect
         .poll(() => recorded.evaluate((values) => values.size))
         .toBeGreaterThan(1);
-      await page.emulateMedia({ reducedMotion: "reduce" });
+      await frames.getByRole("button", { name: "Banner", exact: true }).click();
+      await expect
+        .poll(async () => (await banner.boundingBox())?.width)
+        .toBeCloseTo(700);
+      await recorded.evaluate((values) => values.clear());
       await crumb.click();
+      await expect.poll(() => launch.boundingBox()).toEqual(initial);
+      expect(await recorded.evaluate((values) => values.size)).toBeGreaterThan(
+        1,
+      );
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await frames
         .getByRole("button", { name: "Launch post", exact: true })
         .click();
@@ -1389,13 +1529,29 @@ test("resets the page and fits threads to their frames, including in focused vie
         await page.getByRole("button", { name: /^Thread pin/ }).count(),
       ).toBe(1);
       expect(await banner.isVisible()).toBe(true);
-      await panel
-        .getByRole("button", { name: "Hide threads and pins" })
-        .click();
+      await pin.click();
+      await popup.waitFor();
+      await threadsToggle.click();
+      expect(await threadsToggle.getAttribute("aria-expanded")).toBe("false");
+      expect(await popup.isVisible()).toBe(false);
       expect(await pin.isVisible()).toBe(false);
-      await panel
-        .getByRole("button", { name: "Show threads and pins" })
-        .click();
+      expect(
+        await panel.getByRole("button", { name: /Banner thread/ }).count(),
+      ).toBe(0);
+      await threadsToggle.press("Enter");
+      await pin.waitFor();
+      await panel.getByRole("button", { name: "Place pin on canvas" }).click();
+      expect(await canvas.getAttribute("data-placing-thread")).not.toBeNull();
+      await threadsToggle.click();
+      expect(await canvas.getAttribute("data-placing-thread")).toBeNull();
+      await threadsToggle.click();
+      const openGroup = panel.getByRole("button", { name: /^Open/ });
+      await openGroup.click();
+      await threadsToggle.click();
+      await threadsToggle.click();
+      expect(await openGroup.getAttribute("aria-expanded")).toBe("false");
+      expect(await pin.isVisible()).toBe(false);
+      await openGroup.click();
       await pin.waitFor();
       await bannerActions.click();
       page.once("dialog", (dialog) => dialog.accept());
@@ -1524,6 +1680,14 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
         viewport: { width: 1440, height: 900 },
       });
       page.setDefaultTimeout(7000);
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (text: string) =>
+              sessionStorage.setItem("agentBrief", text),
+          },
+        });
+      });
       await page.goto(origin + "/?view=page&frame=field-notes/social");
       await page.locator('[data-artboard="launch"]').waitFor();
       const panel = page.getByRole("region", { name: "Threads" });
@@ -1717,6 +1881,20 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
         });
         await row.getByRole("checkbox").check();
       }
+      await panel.getByRole("button", { name: "Copy selected" }).click();
+      const copied = await page.evaluate(() =>
+        sessionStorage.getItem("agentBrief"),
+      );
+      expect(copied).toContain(`Thread ${orphan.id}`);
+      expect(copied).toContain(`Thread ${current.id}`);
+      expect(copied).not.toContain(`Thread ${excluded.id}`);
+      expect(copied).toContain(
+        [
+          `User (${discussion.createdAt}):\nUpdated on disk.`,
+          `Agent (${discussion.replies[0].createdAt}):\nAdjusted the layout.\nThe export check passed.`,
+          `User (${discussion.replies[1].createdAt}):\nPlease keep the existing color.`,
+        ].join("\n\n"),
+      );
       await panel
         .getByRole("button", { name: "Run selected in agent" })
         .click();

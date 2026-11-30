@@ -23,6 +23,7 @@ import { ThreadPin, ThreadsPanel, useStudioThreads } from "./studio-threads.js";
 import { Button } from "./studio-ui/button.js";
 import { Icon } from "./studio-ui/icon.js";
 import { NativeSelect } from "./studio-ui/native-select.js";
+import { SidebarSectionHeading } from "./studio-ui/sidebar-section-heading.js";
 import {
   Popover,
   PopoverAnchor,
@@ -450,6 +451,9 @@ async function requestExport(options: ExportRequest): Promise<StudioExport> {
   }
 }
 
+const inspectorIconClass =
+  "grid size-[26px] shrink-0 place-items-center rounded-[5px] border border-solid border-studio-border bg-studio-surface p-0 text-studio-muted hover:border-studio-accent hover:text-studio-accent";
+
 function CopyButton({
   text,
   label,
@@ -479,11 +483,9 @@ function CopyButton({
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
         <Button
-          variant={exportAction ? "default" : "ghost"}
+          variant={exportAction ? "default" : "plain"}
           className={
-            exportAction
-              ? "min-h-8 rounded-l-none px-0"
-              : "size-6 rounded-sm p-0"
+            exportAction ? "min-h-8 rounded-l-none px-0" : inspectorIconClass
           }
           aria-label={label}
           onClick={copy}
@@ -624,19 +626,26 @@ function Inspector({
         </section>
       ) : (
         <section className={inspectorSectionClass}>
-          <h2 className={panelTitleClass}>
-            {nested ? "Nested frame" : "Frame"}
-          </h2>
-          <h3 className={inspectorTitleClass}>{selected.name}</h3>
-          {onOpenFrame && (
-            <Button
-              variant="outline"
-              className="mt-2 px-2 py-1"
-              onClick={onOpenFrame}
-            >
-              Open frame
-            </Button>
-          )}
+          <div className="flex min-h-[26px] items-center gap-2">
+            <h2 className="m-0 min-w-0 wrap-anywhere text-[13px] font-[670]">
+              {selected.name}
+            </h2>
+            {onOpenFrame && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="plain"
+                    className={inspectorIconClass}
+                    aria-label="Open frame"
+                    onClick={onOpenFrame}
+                  >
+                    <Icon name="openFrame" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">Open frame</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
           <dl className="mt-3 mb-0 grid gap-3 text-[11px] [&_code]:font-studio-mono [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:tabular-nums [&_dt]:text-studio-muted">
             <div className={inspectorPropertyClass}>
               <dt>Dimensions</dt>
@@ -663,22 +672,32 @@ function Inspector({
             {declaration && sourceLocation && editorPath && (
               <div className={inspectorPropertyClass}>
                 <dt>Source</dt>
-                <dd className="grid gap-1.5">
-                  <div className={selectorClass}>
-                    <code>{sourceLocation}</code>
+                <dd className={selectorClass}>
+                  <code className="min-w-0">{sourceLocation}</code>
+                  <div className="flex shrink-0 items-center gap-1">
                     <CopyButton
                       text={sourceLocation}
                       label="Copy source location"
                       hint="Copy the project-relative source location"
                     />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <a
+                          className={
+                            inspectorIconClass +
+                            " no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-studio-accent"
+                          }
+                          href={`vscode://file/${editorPath.replace(/^\//, "")}:${declaration.line}:${declaration.column}`}
+                          aria-label="Open in editor"
+                        >
+                          <Icon name="editor" />
+                        </a>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" align="end">
+                        Open in editor
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
-                  <a
-                    className="justify-self-start rounded-sm border border-solid border-studio-border px-[7px] py-1 text-inherit no-underline hover:bg-studio-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-studio-accent"
-                    href={`vscode://file/${editorPath.replace(/^\//, "")}:${declaration.line}:${declaration.column}`}
-                    title="Open in VS Code"
-                  >
-                    Open in editor
-                  </a>
                 </dd>
               </div>
             )}
@@ -832,9 +851,11 @@ function Studio() {
   const overview = home || projectView;
   const focused = destination === "frame";
   const animation = useRef<number>(0);
+  const viewTarget = useRef<View>(undefined);
   const [focusRequest, setFocusRequest] = useState<Bounds>();
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [isDragging, setDragging] = useState(false);
+  const [framesOpen, setFramesOpen] = useState(true);
   const [threadsOpen, setThreadsOpen] = useState(true);
   const [placingThread, setPlacingThread] = useState(false);
   const [threadDraft, setThreadDraft] = useState<ThreadAnchor>();
@@ -871,6 +892,7 @@ function Studio() {
   const active = positions.find(({ frame }) => frame.id === requestedRoot);
   const activeKey = active && `${pageKey}/${active.frame.id}`;
   const activeState = activeKey ? renders[activeKey] : undefined;
+  const showFrames = !focused || Boolean(activeState?.nested?.length);
   const selectedNested = activeState?.nested?.find(({ id }) => id === nestedId);
   const selectedKeys = focused ? (frameKey ? [frameKey] : []) : pageSelection;
   const selectionReady = selectedKeys.every((key) => {
@@ -1049,17 +1071,14 @@ function Studio() {
       setFocusRequest(bounds);
     } else if (canvas.current && !focused) {
       const { left, right, top, bottom } = canvasArea(canvas.current);
-      moveView(
-        {
-          scale: view.scale,
-          x: (left + right) / 2 - anchor.x * view.scale,
-          y:
-            top +
-            (bottom - top) * (canvas.current.clientWidth <= 660 ? 0.24 : 0.5) -
-            anchor.y * view.scale,
-        },
-        true,
-      );
+      moveView({
+        scale: view.scale,
+        x: (left + right) / 2 - anchor.x * view.scale,
+        y:
+          top +
+          (bottom - top) * (canvas.current.clientWidth <= 660 ? 0.24 : 0.5) -
+          anchor.y * view.scale,
+      });
     }
   }
 
@@ -1198,6 +1217,7 @@ function Studio() {
   function stopAnimation() {
     cancelAnimationFrame(animation.current);
     animation.current = 0;
+    viewTarget.current = undefined;
   }
 
   useEffect(() => stopAnimation, []);
@@ -1221,7 +1241,7 @@ function Studio() {
     return { left, right, top, bottom };
   }
 
-  function fit(bounds: Bounds, { page = false, animate = false } = {}) {
+  function fit(bounds: Bounds, { page = false, animate = true } = {}) {
     const element = canvas.current;
     if (!element || bounds.width <= 0 || bounds.height <= 0) return;
     const { left, right, top, bottom } = canvasArea(element);
@@ -1243,10 +1263,13 @@ function Studio() {
     moveView(target, animate);
   }
 
-  function moveView(target: View, animate: boolean) {
+  function moveView(target: View, animate = true) {
     stopAnimation();
     if (
       !animate ||
+      (target.x === view.x &&
+        target.y === view.y &&
+        target.scale === view.scale) ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       setView(target);
@@ -1254,11 +1277,13 @@ function Studio() {
     }
     const start = performance.now();
     const duration = 320;
+    viewTarget.current = target;
     function step(now: number) {
       const progress = Math.max(0, Math.min((now - start) / duration, 1));
       if (progress === 1) {
         setView(target);
         animation.current = 0;
+        viewTarget.current = undefined;
         return;
       }
       const eased = 1 - (1 - progress) ** 3;
@@ -1273,22 +1298,26 @@ function Studio() {
   }
 
   useLayoutEffect(() => {
-    if (focusRequest) fit(focusRequest, { animate: true });
+    if (focusRequest) fit(focusRequest);
   }, [focusRequest]);
 
   useLayoutEffect(() => {
+    if (overview || !positions.length) {
+      if (overview || pageKey) lastFit.current = "";
+      return;
+    }
     const fitKey = focused
       ? `frame/${activeKey}/${selectedNested?.id ?? ""}`
       : `${destination}/${pageKey}`;
     if (lastFit.current === fitKey) return;
+    const animate = lastFit.current !== undefined;
     lastFit.current = fitKey;
-    if (overview || !positions.length) return;
     if (
       active &&
       (focused || (route.legacy && selector.split("/").length >= 3))
     )
-      fit(boundsOf(active, selectedNested));
-    else if (!focused) fit(pageBounds(positions), { page: true });
+      fit(boundsOf(active, selectedNested), { animate });
+    else if (!focused) fit(pageBounds(positions), { page: true, animate });
   }, [
     destination,
     overview,
@@ -1348,19 +1377,24 @@ function Studio() {
       if (positions.length) fit(pageBounds(positions), { page: true });
       return;
     }
-    lastFit.current = undefined;
+    lastFit.current = "";
     navigate("page", pageKey);
   }
 
   function zoom(factor: number, absolute = false) {
-    stopAnimation();
     const point = {
       x: (canvas.current?.clientWidth ?? 0) / 2,
       y: (canvas.current?.clientHeight ?? 0) / 2,
     };
-    setView((previous) =>
+    const previous = viewTarget.current ?? view;
+    moveView(
       zoomAt(previous, absolute ? factor / previous.scale : factor, point),
     );
+  }
+
+  function panBy(x: number, y: number) {
+    const previous = viewTarget.current ?? view;
+    moveView({ ...previous, x: previous.x + x, y: previous.y + y });
   }
 
   useEffect(() => {
@@ -1449,21 +1483,20 @@ function Studio() {
         fitSelection();
         break;
       case "ArrowLeft":
-        setView((previous) => ({ ...previous, x: previous.x + pan }));
+        panBy(pan, 0);
         break;
       case "ArrowRight":
-        setView((previous) => ({ ...previous, x: previous.x - pan }));
+        panBy(-pan, 0);
         break;
       case "ArrowUp":
-        setView((previous) => ({ ...previous, y: previous.y + pan }));
+        panBy(0, pan);
         break;
       case "ArrowDown":
-        setView((previous) => ({ ...previous, y: previous.y - pan }));
+        panBy(0, -pan);
         break;
       default:
         return;
     }
-    stopAnimation();
     event.preventDefault();
   }
 
@@ -1518,23 +1551,48 @@ function Studio() {
       );
   }
 
-  function frameItems(destination: "page" | "frame") {
+  function frameItems(view: "page" | "frame", nestedRoot?: string) {
     const select = (key: string, event: MouseEvent<HTMLButtonElement>) => {
-      if (destination === "page") selectOnPage(key, event);
-      else navigate("frame", key);
+      if (view === "frame") navigate("frame", key);
+      else selectOnPage(key, event);
     };
     const open = (key: string, event: MouseEvent<HTMLButtonElement>) => {
       if (
-        destination === "page" &&
+        view === "page" &&
         !event.shiftKey &&
         !event.metaKey &&
         !event.ctrlKey
       )
         navigate("frame", key);
     };
+    function nestedItems(key: string) {
+      return renders[key]?.nested?.map((nested) => {
+        const nestedKey = `${key}/${nested.id}`;
+        return (
+          <li key={nested.id}>
+            <Button
+              variant="plain"
+              className={navigationButtonClass}
+              aria-current={nestedKey === frameKey ? "true" : undefined}
+              aria-pressed={
+                view === "page" ? selectedKeys.includes(nestedKey) : undefined
+              }
+              onClick={(event) => select(nestedKey, event)}
+              onDoubleClick={(event) => open(nestedKey, event)}
+            >
+              <Icon name="frame" />
+              <span>{nested.name}</span>
+            </Button>
+          </li>
+        );
+      });
+    }
+    if (nestedRoot) return nestedItems(nestedRoot);
+
     return positions.map(({ frame }) => {
       const key = `${pageKey}/${frame.id}`;
       const state = renders[key];
+      const children = nestedItems(key);
       return (
         <li key={key}>
           <Button
@@ -1542,7 +1600,7 @@ function Studio() {
             className={navigationButtonClass}
             aria-current={key === frameKey ? "true" : undefined}
             aria-pressed={
-              destination === "page" ? selectedKeys.includes(key) : undefined
+              view === "page" ? selectedKeys.includes(key) : undefined
             }
             onClick={(event) => select(key, event)}
             onDoubleClick={(event) => open(key, event)}
@@ -1550,35 +1608,14 @@ function Studio() {
             <Icon name={state?.status === "error" ? "warning" : "frame"} />
             <span>{frame.name}</span>
           </Button>
-          {!!state?.nested?.length && (
+          {!!children?.length && (
             <ul
               className={
                 navigationListClass +
                 " mt-1 mb-1.5 ml-4 border-0 border-l border-solid border-studio-border pl-[7px] text-[12px] [&_svg]:size-3"
               }
             >
-              {state.nested.map((nested) => {
-                const nestedKey = `${key}/${nested.id}`;
-                return (
-                  <li key={nested.id}>
-                    <Button
-                      variant="plain"
-                      className={navigationButtonClass}
-                      aria-current={nestedKey === frameKey ? "true" : undefined}
-                      aria-pressed={
-                        destination === "page"
-                          ? selectedKeys.includes(nestedKey)
-                          : undefined
-                      }
-                      onClick={(event) => select(nestedKey, event)}
-                      onDoubleClick={(event) => open(nestedKey, event)}
-                    >
-                      <Icon name="frame" />
-                      <span>{nested.name}</span>
-                    </Button>
-                  </li>
-                );
-              })}
+              {children}
             </ul>
           )}
         </li>
@@ -2027,19 +2064,32 @@ function Studio() {
               panelClass +
               " left-3 flex w-[clamp(142px,16vw,210px)] flex-col gap-[22px] overflow-hidden px-2 py-3 max-[660px]:gap-2"
             }
-            aria-labelledby={focused ? "dk-threads-title" : "dk-frames-heading"}
+            aria-labelledby={
+              showFrames ? "dk-frames-heading" : "dk-threads-title"
+            }
             ref={frameList}
           >
-            {destination === "page" && (
-              <div className="max-h-[45%] shrink-0 overflow-auto max-[660px]:max-h-[16dvh]">
-                <h2
+            {showFrames && (
+              <div className="max-h-[45%] shrink-0 overflow-auto p-px max-[660px]:max-h-[16dvh]">
+                <SidebarSectionHeading
                   id="dk-frames-heading"
-                  className={panelTitleClass + " px-[7px]"}
-                  title="Shift-click or Ctrl/Command-click to select multiple frames"
-                >
-                  Frames
-                </h2>
-                <ul className={navigationListClass}>{frameItems("page")}</ul>
+                  label="Frames"
+                  controls="dk-frame-list"
+                  expanded={framesOpen}
+                  title={
+                    focused
+                      ? undefined
+                      : "Shift-click or Ctrl/Command-click to select multiple frames"
+                  }
+                  onToggle={() => setFramesOpen((open) => !open)}
+                />
+                <div id="dk-frame-list" hidden={!framesOpen}>
+                  <ul className={navigationListClass}>
+                    {focused
+                      ? frameItems("frame", activeKey)
+                      : frameItems("page")}
+                  </ul>
+                </div>
               </div>
             )}
             {pageKey && (
@@ -2049,7 +2099,7 @@ function Studio() {
                 numberOf={(thread) => threadNumbers.get(thread.id) ?? 0}
                 visible={threadsOpen}
                 expanded={expandedThreads}
-                onToggleVisibility={toggleThreads}
+                onToggle={toggleThreads}
                 onToggleSection={toggleThreadSection}
                 selected={selectedThread}
                 draft={threadDraft}

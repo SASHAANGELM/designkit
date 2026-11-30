@@ -16,8 +16,8 @@ type IconName =
   | "close"
   | "more"
   | "select"
-  | "eye"
-  | "eyeOff";
+  | "openFrame"
+  | "editor";
 
 const icons: Record<IconName, ReactNode> = {
   frame: (
@@ -54,18 +54,13 @@ const icons: Record<IconName, ReactNode> = {
   ),
   close: <path d="m5 5 10 10M15 5 5 15" />,
   more: <path d="M4 10h.01m6 0h.01m6 0h.01" strokeWidth="2.5" />,
-  eye: (
+  openFrame: (
     <>
-      <path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z" />
-      <circle cx="10" cy="10" r="2" />
+      <path d="M9 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4" />
+      <path d="M12 4h4v4m0-4-6 6" />
     </>
   ),
-  eyeOff: (
-    <>
-      <path d="m3 3 14 14M7 5.6c1-.4 2-.6 3-.6 5 0 8 5 8 5s-.7 1.2-2.1 2.4M4.1 7.6C2.7 8.8 2 10 2 10s3 5 8 5c1 0 2-.2 3-.6" />
-      <path d="M8.6 8.6a2 2 0 0 0 2.8 2.8" />
-    </>
-  ),
+  editor: <path d="m7 6-4 4 4 4m6-8 4 4-4 4m-2-10-2 12" />,
   select: (
     <>
       <rect x="3" y="3" width="14" height="14" rx="3" />

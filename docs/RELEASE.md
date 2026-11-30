@@ -1,6 +1,12 @@
 # npm release
 
-Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. Both packages release together at 0.3.0. The initializer and generated projects pin the SDK at 0.3.0.
+Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. Both packages release together at 0.3.1. The initializer and generated projects pin the SDK at 0.3.1.
+
+## 0.3.1 highlights
+
+- Studio adds collapsible Frames and Threads sections, a nested-frame list in focused view, and compact inspector actions. Collapsing Threads hides its canvas pins.
+- Canvas navigation, fitting, and keyboard zoom and pan use the shared transition and respect reduced motion. Thread popups preserve unsaved text on outside clicks.
+- Copied thread prompts include the pin context and conversation history with authors and timestamps.
 
 ## 0.3.0 highlights
 
