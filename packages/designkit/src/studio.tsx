@@ -76,7 +76,7 @@ function NavigationButton({
           )}
           <Button
             variant="plain"
-            className="flex min-h-7 w-full items-center gap-[5px] rounded-md pe-6 ps-1.5 hover:enabled:bg-studio-surface aria-[current=page]:bg-studio-accent-surface aria-[current=page]:text-studio-accent [&>svg]:shrink-0"
+            className="flex min-h-7 w-full items-center gap-[5px] rounded-md pe-[30px] ps-1.5 hover:enabled:bg-studio-surface aria-[current=page]:bg-studio-accent-surface aria-[current=page]:text-studio-accent [&>svg]:shrink-0"
             aria-label={name ? `${label}: ${name}` : label}
             aria-current={current ? "page" : undefined}
             title={name ?? label}
@@ -92,7 +92,7 @@ function NavigationButton({
           <PopoverTrigger asChild>
             <Button
               variant="plain"
-              className="absolute inset-y-0.5 end-0.5 flex items-center rounded-sm px-[3px] hover:enabled:bg-studio-surface aria-expanded:bg-studio-accent-surface aria-expanded:text-studio-accent [&>svg]:w-3"
+              className="absolute inset-y-0.5 end-0.5 grid aspect-square place-items-center rounded-sm hover:enabled:bg-studio-surface aria-expanded:bg-studio-accent-surface aria-expanded:text-studio-accent [&>svg]:w-3"
               aria-label={`Switch ${kind}`}
               disabled={!children}
             >
@@ -1808,24 +1808,33 @@ function Studio() {
             {(home ? projects : pages).length ? (
               <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] gap-3 p-0">
                 {home
-                  ? projects.map((item) => (
-                      <li key={item.id}>
-                        <Button
-                          variant="plain"
-                          className={overviewButtonClass}
-                          onClick={() => navigate("project", item.id)}
-                        >
-                          <Icon name="project" />
-                          <span>
-                            <strong>{item.name}</strong>
-                            <small>
-                              {item.pages.length}{" "}
-                              {item.pages.length === 1 ? "page" : "pages"}
-                            </small>
-                          </span>
-                        </Button>
-                      </li>
-                    ))
+                  ? projects.map((item) => {
+                      const pageCount = item.pages.length;
+                      const frameCount = item.pages.reduce(
+                        (total, page) => total + page.frames.length,
+                        0,
+                      );
+                      return (
+                        <li key={item.id}>
+                          <Button
+                            variant="plain"
+                            className={overviewButtonClass}
+                            onClick={() => navigate("project", item.id)}
+                          >
+                            <Icon name="project" />
+                            <span>
+                              <strong>{item.name}</strong>
+                              <small>
+                                {pageCount} {pageCount === 1 ? "page" : "pages"}
+                                {" · "}
+                                {frameCount}{" "}
+                                {frameCount === 1 ? "frame" : "frames"}
+                              </small>
+                            </span>
+                          </Button>
+                        </li>
+                      );
+                    })
                   : pages.map((item) => (
                       <li key={item.id}>
                         <Button

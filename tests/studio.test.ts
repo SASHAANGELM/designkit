@@ -482,6 +482,10 @@ test("lays out the Studio workspace and exports from the header", async () => {
       const switchFrame = navigation.getByRole("button", {
         name: "Switch frame",
       });
+      expect(await switchFrame.boundingBox()).toMatchObject({
+        width: 24,
+        height: 24,
+      });
       await switchFrame.press("Enter");
       await page.keyboard.press("Tab");
       expect(
@@ -557,6 +561,10 @@ test("lays out the Studio workspace and exports from the header", async () => {
       const switchPage = navigation.getByRole("button", {
         name: "Switch page",
       });
+      expect(await switchPage.boundingBox()).toMatchObject({
+        width: 24,
+        height: 24,
+      });
       await switchPage.click();
       const pageOptions = navigation.getByRole("dialog", {
         name: "Switch page",
@@ -579,6 +587,11 @@ test("lays out the Studio workspace and exports from the header", async () => {
       expect(opened.at(-1)).toBe(
         await realpath(join(project, "output/field-notes")),
       );
+      expect(
+        await navigation
+          .getByRole("button", { name: "Switch project" })
+          .boundingBox(),
+      ).toMatchObject({ width: 24, height: 24 });
       await header.getByRole("button", { name: "Designkit Studio" }).click();
       await exportScope("Export all", /^[1-9]\d* rendered · 2 reused$/);
       expect(opened.at(-1)).toBe(await realpath(join(project, "output")));
@@ -666,8 +679,18 @@ test("updates Studio discovery on source edits, additions and deletions", async 
       await home.click();
       await workspace.getByRole("heading", { name: "Projects" }).waitFor();
       expect(await navigation.count()).toBe(0);
-      await workspace.getByRole("button", { name: /^Field Notes/ }).waitFor();
-      await workspace.getByRole("button", { name: /^Studio Graphics/ }).click();
+      await workspace
+        .getByRole("button", {
+          name: "Field Notes 1 page · 1 frame",
+          exact: true,
+        })
+        .waitFor();
+      await workspace
+        .getByRole("button", {
+          name: "Studio Graphics 1 page · 2 frames",
+          exact: true,
+        })
+        .click();
       expect(
         await navigation.getByRole("button", { name: "Switch page" }).count(),
       ).toBe(0);
