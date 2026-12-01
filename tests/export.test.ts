@@ -1,4 +1,11 @@
-import { cp, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import {
+  cp,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -138,4 +145,154 @@ test("rejects traversal and symlinked output directories", async () => {
   } finally {
     await rm(project, { recursive: true, force: true });
   }
+});
+
+test("discovers, validates and exports source-authored variant branches", async () => {
+  const project = await mkdtemp(join(example, ".variants-test-"));
+  const entry = join(project, "src/designkit.root.tsx");
+  const base = "demo/history/card";
+  const sharp = createRequire(
+    new URL("../packages/designkit/dist/cli.js", import.meta.url),
+  )("sharp");
+  const design = (active: string, parent = "original", failure = false) => `
+    import { Root, Project, Page, Frame, Variant } from "@sashaangelm/designkit";
+    function Broken() { throw new Error("Artwork failed"); }
+    export default function App() {
+      return <Root><Project id="demo" name="Demo"><Page id="history" name="History">
+        <Frame id="legacy" name="Legacy" width={100} height={80} background="gold" />
+        <Frame id="card" name="Card" width={100} height={80} activeVariant="${active}">
+          <Variant id="original" name="Original"><div style={{ background: "red", position: "absolute", inset: 0 }} /></Variant>
+          <Variant id="contrast" name="Contrast" parent="original">
+            <Frame id="detail" name="Detail" width={30} height={20} background="blue" exports={[{ format: "png" }]} />
+          </Variant>
+          <Variant id="minimal" name="Minimal" parent="${parent}">${failure ? "<Broken />" : '<div style={{ background: "lime", position: "absolute", inset: 0 }} />'}</Variant>
+        </Frame>
+      </Page></Project></Root>;
+    }
+  `;
+  try {
+    await cp(join(example, "src"), join(project, "src"), { recursive: true });
+    await writeFile(entry, design("contrast"));
+    const { inspectProject } =
+      await import("../packages/designkit/dist/exporter.js");
+    const list = await inspectProject(project);
+    expect(list.errors).toEqual([]);
+    expect(list.projects[0].pages[0].frames[1]).toMatchObject({
+      activeVariant: "contrast",
+      variants: [
+        { id: "original", declaration: { file: "src/designkit.root.tsx" } },
+        { id: "contrast", parent: "original" },
+        { id: "minimal", parent: "original" },
+      ],
+      nested: [{ id: "detail" }],
+    });
+    const batch = await exportProject(project, {});
+    expect(batch.errors).toEqual([]);
+    expect(
+      batch.files.map(({ selector, variant }) => [selector, variant]),
+    ).toEqual([
+      ["demo/history/legacy", undefined],
+      [base, "contrast"],
+      [base + "/detail", "contrast"],
+    ]);
+    const targets = [
+      base + "@original",
+      base + "@minimal",
+      base + "@contrast/detail",
+    ];
+    const exact = await exportProject(project, { frame: targets });
+    expect(exact.errors).toEqual([]);
+    expect(exact.files.map(({ path }) => path)).toEqual([
+      "output/demo/history/card@original/@frame.png",
+      "output/demo/history/card@minimal/@frame.png",
+      "output/demo/history/card@contrast/detail.png",
+    ]);
+    async function pixel(path: string) {
+      const data = await sharp(await readFile(join(project, path)))
+        .extract({ left: 1, top: 1, width: 1, height: 1 })
+        .removeAlpha()
+        .raw()
+        .toBuffer();
+      return [...data];
+    }
+    expect(
+      await Promise.all(exact.files.map(({ path }) => pixel(path))),
+    ).toEqual([
+      [255, 0, 0],
+      [0, 255, 0],
+      [0, 0, 255],
+    ]);
+    await writeFile(entry, design("minimal"));
+    const changed = await exportProject(project, { frame: [base, ...targets] });
+    expect(changed.errors).toEqual([]);
+    expect(changed.files[0]).toMatchObject({
+      variant: "minimal",
+      status: "rendered",
+    });
+    expect(await pixel(changed.files[0].path)).toEqual([0, 255, 0]);
+    expect(
+      await Promise.all(changed.files.slice(1).map(({ path }) => pixel(path))),
+    ).toEqual([
+      [255, 0, 0],
+      [0, 255, 0],
+      [0, 0, 255],
+    ]);
+    await writeFile(entry, design("contrast", "original", true));
+    expect((await inspectProject(project)).errors).toEqual([]);
+    expect((await inspectProject(project, true)).errors).toEqual([
+      expect.objectContaining({
+        code: "RENDER_FAILED",
+        selector: base + "@minimal",
+      }),
+    ]);
+    await writeFile(entry, design("contrast", "minimal"));
+    expect((await inspectProject(project, true)).errors).toEqual([
+      expect.objectContaining({
+        code: "INVALID_VARIANTS",
+        message: expect.stringContaining("Cycle"),
+      }),
+    ]);
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("validates variant graphs without invoking artwork", async () => {
+  const { createElement, Fragment } = createRequire(
+    new URL("../packages/designkit/dist/cli.js", import.meta.url),
+  )("react");
+  const { frameHistory, Variant } =
+    await import("../packages/designkit/dist/variants.js");
+  function variant(id: string, parent?: string) {
+    return createElement(
+      Variant,
+      { id, name: id, parent },
+      createElement(() => {
+        throw new Error("Artwork should stay unmounted");
+      }),
+    );
+  }
+  const root = variant("original");
+  const child = variant("revision", "original");
+  expect(
+    frameHistory(createElement(Fragment, null, root), undefined)?.activeVariant,
+  ).toBe("original");
+  expect(() => frameHistory([root, child], undefined)).toThrow(
+    /Set activeVariant/,
+  );
+  expect(() => frameHistory([root, child], "missing")).toThrow(
+    /Unknown activeVariant/,
+  );
+  expect(() => frameHistory([root, root], "original")).toThrow(
+    /Duplicate variant ID/,
+  );
+  expect(() => frameHistory([root, variant("other")], "original")).toThrow(
+    /exactly one root/,
+  );
+  expect(() =>
+    frameHistory([root, variant("revision", "absent")], "original"),
+  ).toThrow(/unknown parent/);
+  expect(() => frameHistory([root, createElement("div")], "original")).toThrow(
+    /only <Variant>/,
+  );
 });

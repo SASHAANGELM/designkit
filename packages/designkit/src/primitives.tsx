@@ -3,6 +3,7 @@ import type { ComponentPropsWithoutRef, CSSProperties } from "react";
 import { CatalogContext } from "./catalog.js";
 import { exportPresetSchema, frameSchema } from "./definitions.js";
 import type { ExportPresetInput } from "./definitions.js";
+import { frameHistory } from "./variants.js";
 import type { FrameSource } from "./render-types.js";
 
 export interface FrameProps extends ComponentPropsWithoutRef<"div"> {
@@ -13,6 +14,7 @@ export interface FrameProps extends ComponentPropsWithoutRef<"div"> {
   x?: number;
   y?: number;
   exports?: readonly ExportPresetInput[];
+  activeVariant?: string;
 }
 
 export function Frame(frameProps: FrameProps) {
@@ -26,6 +28,7 @@ export function Frame(frameProps: FrameProps) {
     x,
     y,
     children,
+    activeVariant,
     style,
     __designkitSource: declaration,
     ...props
@@ -38,14 +41,36 @@ export function Frame(frameProps: FrameProps) {
   const metadata = artboard
     ? frameSchema.parse({ id, name, width, height, x, y, exports: presets })
     : undefined;
-  if (metadata && !runtime?.selection) {
+  const selection = runtime?.selection;
+  if (metadata && selection && selection.frame !== metadata.id) return null;
+  if (!artboard && activeVariant !== undefined)
+    throw new Error("activeVariant applies to top-level artboards.");
+  let history: ReturnType<typeof frameHistory>;
+  let historyError: string | undefined;
+  if (artboard) {
+    try {
+      history = frameHistory(children, activeVariant);
+    } catch (error) {
+      historyError = error instanceof Error ? error.message : String(error);
+      if (selection) throw new Error(`Frame "${id}": ${historyError}`);
+    }
+  }
+  if (metadata && !selection) {
     return (
       <div
-        data-designkit-artboard={JSON.stringify({ ...metadata, declaration })}
+        data-designkit-artboard={JSON.stringify({
+          ...metadata,
+          declaration,
+          historyError,
+          variants: history?.variants,
+          activeVariant: history?.activeVariant,
+        })}
       />
     );
   }
-  if (metadata && runtime?.selection?.frame !== metadata.id) return null;
+  const variant = selection?.variant ?? history?.activeVariant;
+  if (variant !== undefined && !history?.artwork.has(variant))
+    throw new Error(`Unknown variant "${variant}" for frame "${id}".`);
   if (presets?.length && !id) {
     throw new Error("Frame export presets require a frame ID");
   }
@@ -78,7 +103,7 @@ export function Frame(frameProps: FrameProps) {
     >
       {artboard ? (
         <CatalogContext.Provider value={{ scope: "artwork" }}>
-          {children}
+          {variant === undefined ? children : history?.artwork.get(variant)}
         </CatalogContext.Provider>
       ) : (
         children

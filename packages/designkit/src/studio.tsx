@@ -9,7 +9,11 @@ import type {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { workspaceRoot } from "virtual:designkit-registry";
-import type { ThreadAnchor, DesignThread } from "./thread-types.js";
+import type {
+  ThreadAnchor,
+  DesignThread,
+  ThreadGroup,
+} from "./thread-types.js";
 import type { ExportPreset } from "./definitions.js";
 import type { ExportStatus } from "./export-metadata.js";
 import type { ExportReport } from "./exporter.js";
@@ -19,7 +23,18 @@ import type {
   RenderState,
   RootInfo,
 } from "./render-types.js";
+import { WorkspaceSearch } from "./studio-search.js";
 import { ThreadPin, ThreadsPanel, useStudioThreads } from "./studio-threads.js";
+import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
+import {
+  FrameHistory,
+  VariantComparison,
+  variantLink,
+  cardWidth,
+  cardHeight,
+  historyLayout,
+} from "./studio-history.js";
+import { directionalNeighbor, rowNeighbor } from "./studio-navigation.js";
 import { Button } from "./studio-ui/button.js";
 import { Icon } from "./studio-ui/icon.js";
 import { NativeSelect } from "./studio-ui/native-select.js";
@@ -58,6 +73,8 @@ function NavigationButton({
   onNavigate: () => void;
   children?: ReactNode;
 }) {
+  const options = useRef<HTMLUListElement>(null);
+  const focusEnd = useRef(false);
   const [open, setOpen] = useState(false);
   const label = kind[0].toUpperCase() + kind.slice(1);
 
@@ -95,6 +112,16 @@ function NavigationButton({
               className="absolute inset-y-0.5 end-0.5 grid aspect-square place-items-center rounded-sm hover:enabled:bg-studio-surface aria-expanded:bg-studio-accent-surface aria-expanded:text-studio-accent [&>svg]:w-3"
               aria-label={`Switch ${kind}`}
               disabled={!children}
+              onKeyDown={(event) => {
+                if (
+                  kind === "frame" ||
+                  (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+                )
+                  return;
+                event.preventDefault();
+                focusEnd.current = event.key === "ArrowUp";
+                setOpen(true);
+              }}
             >
               <Icon name="chevron" />
             </Button>
@@ -102,11 +129,56 @@ function NavigationButton({
           <PopoverContent
             align="start"
             sideOffset={5}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              if (kind === "frame") return;
+              const buttons = [
+                ...(options.current?.querySelectorAll<HTMLButtonElement>(
+                  "button",
+                ) ?? []),
+              ];
+              (focusEnd.current
+                ? buttons.at(-1)
+                : (buttons.find(
+                    (button) => button.getAttribute("aria-current") === "true",
+                  ) ?? buttons[0])
+              )?.focus();
+              focusEnd.current = false;
+            }}
             aria-label={`Switch ${kind}`}
             className="max-h-[min(50vh,360px)] w-60 max-[660px]:w-[calc(100vw-24px)]"
           >
             <ul
               className={navigationListClass}
+              ref={options}
+              data-keyboard-list
+              onFocusCapture={(event) => {
+                if (
+                  kind === "frame" ||
+                  !(event.target instanceof HTMLButtonElement)
+                )
+                  return;
+                for (const button of event.currentTarget.querySelectorAll(
+                  "button",
+                )) {
+                  button.tabIndex = button === event.target ? 0 : -1;
+                }
+              }}
+              onKeyDown={(event) => {
+                if (
+                  kind === "frame" ||
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                )
+                  return;
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+                  return;
+                if (!(event.target instanceof HTMLButtonElement)) return;
+                rowNeighbor(event.target, "button", event.key)?.focus();
+                event.preventDefault();
+              }}
               onClick={(event) => {
                 if ((event.target as Element).closest("button")) setOpen(false);
               }}
@@ -200,10 +272,12 @@ function readLocation() {
       view === "home" || view === "project" || view === "frame" ? view : "page",
     selectors: query.getAll("frame"),
     legacy: !query.has("view"),
+    artwork: query.get("mode") === "artwork",
   } satisfies {
     destination: Destination;
     selectors: string[];
     legacy: boolean;
+    artwork: boolean;
   };
 }
 
@@ -326,7 +400,9 @@ function Preview({
   focused,
   state,
   onState,
+  variant,
 }: {
+  variant?: string;
   page: PageInfo;
   placement: Placement;
   active: boolean;
@@ -342,7 +418,7 @@ function Preview({
   const { frame, x, y } = placement;
   const selector = `${page.projectId}/${page.id}/${frame.id}`;
   useFrameState(ref, loaded || active, onState);
-  const path = `/render/${selector}`;
+  const path = `/render/${selector}${variant ? `@${variant}` : ""}`;
   const crop = focused && selectedNested[0];
   const clipPath = crop
     ? `inset(${crop.y}px ${frame.width - crop.x - crop.width}px ${frame.height - crop.y - crop.height}px ${crop.x}px)`
@@ -364,11 +440,18 @@ function Preview({
         <Button
           variant="plain"
           data-artboard-label
+          tabIndex={-1}
           className="studio-artboard-label-scale absolute bottom-full truncate pb-2 text-left text-[11px] text-studio-muted hover:text-studio-accent aria-pressed:text-studio-accent"
           aria-pressed={selected}
           onClick={onSelect}
         >
           {frame.name} · {scaledDimensions(frame.width, frame.height)}
+          {frame.variants && (
+            <span className="dk-variant-count ms-2">
+              {frame.variants.length}{" "}
+              {frame.variants.length === 1 ? "variant" : "variants"}
+            </span>
+          )}
         </Button>
       )}
       <iframe
@@ -514,6 +597,22 @@ const selectorClass = "flex items-center justify-between gap-[5px]";
 const diagnosticTextClass =
   "wrap-anywhere text-[12px] leading-[1.45] whitespace-pre-wrap text-studio-error";
 
+function editorUrl(declaration: {
+  file: string;
+  line: number;
+  column: number;
+}) {
+  const parts = `${workspaceRoot}/${declaration.file}`
+    .replace(/^\//, "")
+    .split("/");
+  const path = parts
+    .map((part, index) =>
+      index === 0 && /^[a-z]:$/i.test(part) ? part : encodeURIComponent(part),
+    )
+    .join("/");
+  return `vscode://file/${path}:${declaration.line}:${declaration.column}`;
+}
+
 function Inspector({
   panelRef,
   selectors,
@@ -544,14 +643,6 @@ function Inspector({
   const sourceLocation =
     declaration &&
     `${declaration.file}:${declaration.line}:${declaration.column}`;
-  const editorPath =
-    declaration &&
-    `${workspaceRoot}/${declaration.file}`
-      .split("/")
-      .map((part, index) =>
-        index === 0 && /^[a-z]:$/i.test(part) ? part : encodeURIComponent(part),
-      )
-      .join("/");
   const selector = selectors[0];
   const multiple = selectors.length > 1;
   const selectionKey = selectors.join(",");
@@ -669,7 +760,7 @@ function Inspector({
                 />
               </dd>
             </div>
-            {declaration && sourceLocation && editorPath && (
+            {declaration && sourceLocation && (
               <div className={inspectorPropertyClass}>
                 <dt>Source</dt>
                 <dd className={selectorClass}>
@@ -687,7 +778,7 @@ function Inspector({
                             inspectorIconClass +
                             " no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-studio-accent"
                           }
-                          href={`vscode://file/${editorPath.replace(/^\//, "")}:${declaration.line}:${declaration.column}`}
+                          href={editorUrl(declaration)}
                           aria-label="Open in editor"
                         >
                           <Icon name="editor" />
@@ -844,6 +935,15 @@ function Studio() {
   const [report, setReport] = useState<RenderState>();
   const [renders, setRenders] = useState<Record<string, RenderState>>({});
   const [route, setRoute] = useState(readLocation);
+  const [historySelection, setHistorySelection] = useState<{
+    root: string;
+    id: string;
+  }>();
+  const [comparison, setComparison] = useState<[string, string]>();
+  const comparisonCenter = useRef<Point>({ x: 0, y: 0 });
+  const historyFocus = useRef(false);
+  const artworkFocus = useRef(false);
+  const lastArtwork = useRef<string | undefined>(undefined);
   const { destination, selectors } = route;
   const selector = selectors.at(-1) ?? "";
   const home = destination === "home";
@@ -855,6 +955,12 @@ function Studio() {
   const [focusRequest, setFocusRequest] = useState<Bounds>();
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [isDragging, setDragging] = useState(false);
+  const [frameCursor, setFrameCursor] = useState<string>();
+  const [collapsedFrames, setCollapsedFrames] = useState<Set<string>>(
+    new Set(),
+  );
+  const [pinCursor, setPinCursor] = useState<string>();
+  const [threadHighlight, setThreadHighlight] = useState<string>();
   const [framesOpen, setFramesOpen] = useState(true);
   const [threadsOpen, setThreadsOpen] = useState(true);
   const [placingThread, setPlacingThread] = useState(false);
@@ -863,6 +969,7 @@ function Studio() {
   const [expandedThreads, setExpandedThreads] = useState({
     open: true,
     resolved: false,
+    unattached: true,
   });
   const [movingThread, setMovingThread] = useState(false);
   const threadId = selectedThread?.id;
@@ -878,26 +985,72 @@ function Studio() {
   const pageKey = page && `${page.projectId}/${page.id}`;
   const positions = useMemo(() => placements(page?.frames ?? []), [page]);
   const pageSelection = [...new Set(selectors)].filter((key) => {
-    const parts = key.split("/");
-    return (
-      (parts.length === 3 || parts.length === 4) &&
-      key.startsWith(`${pageKey}/`) &&
-      positions.some(({ frame }) => frame.id === parts[2])
+    if (
+      !frameSelectorSchema.safeParse(key).success ||
+      !key.startsWith(`${pageKey}/`)
+    )
+      return false;
+    const { frame: root, variant } = splitFrameSelector(key);
+    return positions.some(
+      ({ frame }) => frame.id === root && (focused || variant === undefined),
     );
   });
   if (route.legacy && !pageSelection.length && positions.length)
     pageSelection.push(`${pageKey}/${positions[0].frame.id}`);
   const frameKey = pageSelection.at(-1);
-  const [, , requestedRoot, nestedId] = frameKey?.split("/") ?? [];
+  const {
+    frame: requestedRoot,
+    variant,
+    nested: nestedId,
+  } = splitFrameSelector(frameKey ?? "");
   const active = positions.find(({ frame }) => frame.id === requestedRoot);
   const activeKey = active && `${pageKey}/${active.frame.id}`;
-  const activeState = activeKey ? renders[activeKey] : undefined;
+  const previewKey =
+    activeKey && variant ? `${activeKey}@${variant}` : activeKey;
+  const activeState = previewKey ? renders[previewKey] : undefined;
+  const variantInfo = active?.frame.variants?.find(({ id }) => id === variant);
+  const graph = useMemo(
+    () => historyLayout(active?.frame.variants ?? []),
+    [active?.frame.variants],
+  );
+  const historyView = Boolean(
+    focused && !variant && !nestedId && !route.artwork && graph.length,
+  );
+  const selectedCard =
+    (historySelection?.root === activeKey &&
+      graph.find(({ id }) => id === historySelection?.id)) ||
+    graph.find(({ id }) => id === active?.frame.activeVariant);
+  const compareCards =
+    historyView && comparison
+      ? comparison
+          .map((id) => graph.find((card) => card.id === id))
+          .filter((item) => item !== undefined)
+      : [];
+  const comparing = compareCards.length === 2;
+  const graphBounds = historyView
+    ? comparing && active
+      ? {
+          x: -active.frame.width / 2,
+          y: -active.frame.height / 2,
+          width: active.frame.width,
+          height: active.frame.height,
+        }
+      : combinedBounds(
+          graph.map(({ x, y }) => ({
+            x,
+            y,
+            width: cardWidth,
+            height: cardHeight,
+          })),
+        )
+    : undefined;
   const showFrames = !focused || Boolean(activeState?.nested?.length);
   const selectedNested = activeState?.nested?.find(({ id }) => id === nestedId);
   const selectedKeys = focused ? (frameKey ? [frameKey] : []) : pageSelection;
   const selectionReady = selectedKeys.every((key) => {
-    const [project, page, frame, nested] = key.split("/");
-    const state = renders[`${project}/${page}/${frame}`];
+    const { project, page, frame, variant, nested } = splitFrameSelector(key);
+    const state =
+      renders[`${project}/${page}/${frame}${variant ? `@${variant}` : ""}`];
     return (
       state?.status === "ready" &&
       (!nested ||
@@ -907,8 +1060,11 @@ function Studio() {
     );
   });
   const context = frameKey ?? pageKey ?? project?.id ?? "";
-  const fitLabel =
-    selectedKeys.length > 1
+  const fitLabel = historyView
+    ? comparing
+      ? "Fit comparison"
+      : "Fit history"
+    : selectedKeys.length > 1
       ? "Fit selected frames"
       : active
         ? "Fit selected frame"
@@ -937,12 +1093,13 @@ function Studio() {
   const viewThreads = focused
     ? pageThreads.filter(({ anchor }) => {
         if (anchor.kind !== "frame" || !activeKey) return false;
-        const [project, page, frame] = anchor.selector.split("/");
+        const { project, page, frame } = splitFrameSelector(anchor.selector);
         if (`${project}/${page}/${frame}` !== activeKey) return false;
         return (
           !nestedId ||
           anchor.selector === frameKey ||
-          Boolean(describeThread(anchor).point)
+          Boolean(describeThread(anchor).point) ||
+          describeThread(anchor).unattached === true
         );
       })
     : pageThreads;
@@ -976,22 +1133,57 @@ function Studio() {
         point: focused ? undefined : anchor,
       };
     }
-    const [, , root, nestedId] = anchor.selector.split("/");
+    const {
+      frame: root,
+      variant: pinnedVariant,
+      nested: nestedId,
+    } = splitFrameSelector(anchor.selector);
     const placement = positions.find(({ frame }) => frame.id === root);
     if (!placement)
-      return { label: anchor.selector, warning: "Frame is unavailable." };
-    const render = renders[`${pageKey}/${root}`];
+      return {
+        label: anchor.selector,
+        warning: "Frame is unavailable.",
+        unattached: Boolean(pinnedVariant),
+      };
+    const { frame: board } = placement;
+    const pinned = board.variants?.find(({ id }) => id === pinnedVariant);
+    if (pinnedVariant && !pinned)
+      return {
+        label: anchor.selector,
+        warning:
+          "The pinned variant was removed. Choose an available variant and place a new pin to reattach this conversation.",
+        unattached: true,
+      };
+    const showingVariant =
+      focused && placement === active
+        ? (variant ?? board.activeVariant)
+        : board.activeVariant;
+    const anchorVariant = pinnedVariant ?? board.activeVariant;
+    const base = `${pageKey}/${root}`;
+    const exactKey = anchorVariant ? `${base}@${anchorVariant}` : base;
+    const render =
+      renders[exactKey] ??
+      (anchorVariant === board.activeVariant ? renders[base] : undefined);
+    const location = (declaration: RootInfo["declaration"]) =>
+      declaration
+        ? `${declaration.file}:${declaration.line}:${declaration.column}`
+        : page?.source;
+    const variantName = pinned ? ` · ${pinned.name}` : "";
     const nested =
       nestedId && render?.nested?.find(({ id }) => id === nestedId);
     if (nestedId && (!nested || nested.exportError))
       return {
-        label: anchor.selector,
+        label: `${nestedId}${variantName}`,
+        source: location(pinned?.declaration ?? board.declaration),
         warning:
-          !render || render.status === "loading"
-            ? "Waiting for the frame preview."
-            : "Nested frame is unavailable.",
+          render?.status === "ready"
+            ? "Nested frame is unavailable."
+            : showingVariant === anchorVariant
+              ? "Waiting for the frame preview."
+              : undefined,
+        unattached: Boolean(pinnedVariant && render?.status === "ready"),
       };
-    const frame = nested || placement.frame;
+    const frame = nested || board;
     const bounds = boundsOf(placement, nested || undefined);
     const point = { x: bounds.x + anchor.x, y: bounds.y + anchor.y };
     const inFocusedView =
@@ -1007,16 +1199,20 @@ function Studio() {
     const resized =
       Math.abs(anchor.width - bounds.width) > 0.01 ||
       Math.abs(anchor.height - bounds.height) > 0.01;
-    const declaration = frame.declaration;
     return {
-      label: frame.name,
-      source: declaration
-        ? `${declaration.file}:${declaration.line}:${declaration.column}`
-        : page?.source,
+      label: frame.name + variantName,
+      source: location(
+        (nested || undefined)?.declaration ??
+          pinned?.declaration ??
+          frame.declaration,
+      ),
       warning: resized
         ? "Frame size changed since the pin was placed."
         : undefined,
-      point: inside && inFocusedView ? point : undefined,
+      point:
+        inside && inFocusedView && showingVariant === anchorVariant
+          ? point
+          : undefined,
     };
   }
 
@@ -1036,8 +1232,18 @@ function Studio() {
     setThreadsOpen(!threadsOpen);
   }
 
-  function toggleThreadSection(status: DesignThread["status"]) {
-    if (expandedThreads[status] && selectedThread?.status === status)
+  function threadGroup(thread: DesignThread): ThreadGroup {
+    return describeThread(thread.anchor).unattached
+      ? "unattached"
+      : thread.status;
+  }
+
+  function toggleThreadSection(status: ThreadGroup) {
+    if (
+      expandedThreads[status] &&
+      selectedThread &&
+      threadGroup(selectedThread) === status
+    )
       clearThreadSelection();
     setExpandedThreads({
       ...expandedThreads,
@@ -1047,21 +1253,40 @@ function Studio() {
 
   function showSavedThread(thread: DesignThread) {
     cancelThreadPlacement();
-    if (!expandedThreads[thread.status] && thread.id === threadId) {
+    const group = threadGroup(thread);
+    if (!expandedThreads[group] && thread.id === threadId) {
       setSelectedThread(undefined);
       return;
     }
-    if (!expandedThreads[thread.status])
-      setExpandedThreads({ ...expandedThreads, [thread.status]: true });
+    if (!expandedThreads[group])
+      setExpandedThreads({ ...expandedThreads, [group]: true });
     setSelectedThread(thread);
   }
 
   function selectThread(thread?: DesignThread) {
     clearThreadSelection();
     if (!thread) return;
-    setSelectedThread(thread);
     const { anchor } = thread;
     const onPage = anchor.selector.split("/").slice(0, 2).join("/") === pageKey;
+    if (onPage && anchor.kind === "frame") {
+      const { frame: root, variant: pinnedVariant } = splitFrameSelector(
+        anchor.selector,
+      );
+      const board = positions.find(({ frame }) => frame.id === root)?.frame;
+      const visibleVariant = focused
+        ? (variant ?? board?.activeVariant)
+        : board?.activeVariant;
+      if (
+        pinnedVariant &&
+        pinnedVariant !== visibleVariant &&
+        !describeThread(anchor).unattached
+      ) {
+        navigate("frame", anchor.selector);
+        setSelectedThread(thread);
+        return;
+      }
+    }
+    setSelectedThread(thread);
     if (!onPage) return;
     if (anchor.kind === "frame") {
       const bounds =
@@ -1081,6 +1306,26 @@ function Studio() {
       });
     }
   }
+
+  const visiblePins =
+    threadsOpen && !historyView
+      ? viewThreads.flatMap((thread) => {
+          const { point } = describeThread(thread.anchor);
+          return expandedThreads[thread.status] && point
+            ? [{ thread, point }]
+            : [];
+        })
+      : [];
+  const canvasWidth = canvas.current?.clientWidth ?? 0;
+  const canvasHeight = canvas.current?.clientHeight ?? 0;
+  const keyboardPins = visiblePins.filter(({ point }) => {
+    const x = view.x + point.x * view.scale;
+    const y = view.y + point.y * view.scale;
+    return x >= 0 && x <= canvasWidth && y >= 0 && y <= canvasHeight;
+  });
+  const pinTab = keyboardPins.some(({ thread }) => thread.id === pinCursor)
+    ? pinCursor
+    : keyboardPins[0]?.thread.id;
 
   const popupAnchor = threadDraft ?? selectedThread?.anchor;
   const popupPoint = popupAnchor && describeThread(popupAnchor).point;
@@ -1115,7 +1360,11 @@ function Studio() {
     );
     const round = (value: number) => Math.round(value * 100) / 100;
     if (placement && artboard) {
-      const root = `${pageKey}/${placement.frame.id}`;
+      const base = `${pageKey}/${placement.frame.id}`;
+      const exact =
+        (focused ? variant : undefined) ?? placement.frame.activeVariant;
+      const root = exact ? `${base}@${exact}` : base;
+      const renderKey = focused ? (previewKey ?? base) : base;
       const hit = artboard
         .querySelector("iframe")
         ?.contentDocument?.elementsFromPoint(
@@ -1128,7 +1377,7 @@ function Studio() {
             ?.getAttribute("data-designkit-frame"),
         )
         .find(Boolean);
-      const nested = renders[root]?.nested?.find(
+      const nested = renders[renderKey]?.nested?.find(
         ({ id, exportError }) => id === hit && !exportError,
       );
       const bounds = boundsOf(placement, nested);
@@ -1188,7 +1437,7 @@ function Studio() {
     case "frame":
       if (
         frameKey &&
-        activeState?.status === "ready" &&
+        (historyView || activeState?.status === "ready") &&
         (!nestedId || (selectedNested && !selectedNested.exportError))
       )
         exportScope = { selector: frameKey };
@@ -1223,7 +1472,7 @@ function Studio() {
   useEffect(() => stopAnimation, []);
 
   function canvasArea(element: HTMLDivElement) {
-    let top = 62;
+    let top = historyView ? (element.clientWidth <= 660 ? 112 : 70) : 62;
     const padding = 26;
     let left = padding;
     let right = element.clientWidth - padding;
@@ -1232,7 +1481,7 @@ function Studio() {
       if (!panel) continue;
       // On narrow screens the panels leave room above them instead of between them.
       if (panel.offsetTop > element.clientHeight / 2) {
-        top = 72;
+        top = focused && graph.length ? 103 : 72;
         bottom = Math.min(bottom, panel.offsetTop - 12);
       } else if (panel === frameList.current)
         left = panel.offsetLeft + panel.offsetWidth + padding;
@@ -1245,10 +1494,11 @@ function Studio() {
     const element = canvas.current;
     if (!element || bounds.width <= 0 || bounds.height <= 0) return;
     const { left, right, top, bottom } = canvasArea(element);
-    const fitScale = Math.min(
-      (right - left) / bounds.width,
-      (bottom - top) / bounds.height,
-    );
+    const center = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    if (comparing) comparisonCenter.current = center;
+    const width = comparing ? (right - left) / 2 - 22 : right - left;
+    const height = comparing ? bottom - top - 84 : bottom - top;
+    const fitScale = Math.min(width / bounds.width, height / bounds.height);
     const scale = scaleInRange(Math.min(fitScale, 1));
     const alignTopLeft = page && fitScale < 1;
     const target: View = {
@@ -1307,12 +1557,13 @@ function Studio() {
       return;
     }
     const fitKey = focused
-      ? `frame/${activeKey}/${selectedNested?.id ?? ""}`
+      ? `frame/${previewKey}/${selectedNested?.id ?? ""}/${historyView}/${comparing}`
       : `${destination}/${pageKey}`;
     if (lastFit.current === fitKey) return;
     const animate = lastFit.current !== undefined;
     lastFit.current = fitKey;
-    if (
+    if (graphBounds) fit(graphBounds, { animate });
+    else if (
       active &&
       (focused || (route.legacy && selector.split("/").length >= 3))
     )
@@ -1323,7 +1574,10 @@ function Studio() {
     overview,
     focused,
     pageKey,
-    activeKey,
+    previewKey,
+    historyView,
+    comparing,
+    graph,
     active,
     positions,
     selector,
@@ -1331,10 +1585,27 @@ function Studio() {
     selectedNested,
   ]);
 
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!comparing || !element || !graphBounds) return;
+    let width = element.clientWidth;
+    let height = element.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (width === element.clientWidth && height === element.clientHeight)
+        return;
+      width = element.clientWidth;
+      height = element.clientHeight;
+      fit(graphBounds);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [comparing, active]);
+
   useEffect(() => {
     const restore = () => {
       stopAnimation();
       clearThreadSelection();
+      setComparison(undefined);
       setRoute(readLocation());
     };
     window.addEventListener("popstate", restore);
@@ -1345,14 +1616,18 @@ function Studio() {
     view: Destination,
     next: string | string[],
     replace = false,
+    artwork = false,
   ) {
     const url = new URL(location.href);
     url.searchParams.set("view", view);
     url.searchParams.delete("frame");
+    url.searchParams.delete("mode");
+    if (artwork) url.searchParams.set("mode", "artwork");
     for (const key of typeof next === "string" ? [next] : next) {
       if (key) url.searchParams.append("frame", key);
     }
     if (url.href === location.href) return;
+    setComparison(undefined);
     if (view !== destination) stopAnimation();
     const nextPage = url.searchParams
       .get("frame")
@@ -1427,15 +1702,27 @@ function Studio() {
   }, [overview]);
 
   function boundsForFrame(key: string) {
-    const [project, page, root, nested] = key.split("/");
+    const {
+      project,
+      page,
+      frame: root,
+      variant,
+      nested,
+    } = splitFrameSelector(key);
     const position = positions.find(({ frame }) => frame.id === root);
-    const detail = renders[`${project}/${page}/${root}`]?.nested?.find(
-      ({ id }) => id === nested,
-    );
+    const base = `${project}/${page}/${root}`;
+    const exact = variant && renders[`${base}@${variant}`];
+    const render =
+      exact ||
+      (variant === undefined || variant === position?.frame.activeVariant
+        ? renders[base]
+        : undefined);
+    const detail = render?.nested?.find(({ id }) => id === nested);
     return position && boundsOf(position, detail);
   }
 
   function fitSelection() {
+    if (graphBounds) return fit(graphBounds);
     if (selectedKeys.length) {
       const bounds = selectedKeys
         .map(boundsForFrame)
@@ -1470,6 +1757,41 @@ function Studio() {
       event.preventDefault();
       return;
     }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (
+      event.key === "Escape" &&
+      focused &&
+      !historyView &&
+      graph.length &&
+      !selectedThread
+    ) {
+      returnToHistory();
+      event.preventDefault();
+      return;
+    }
+    if (!focused && frameKey && active && !placingThread && !event.shiftKey) {
+      if (event.key === "Enter") {
+        navigate("frame", frameKey);
+        event.preventDefault();
+        return;
+      }
+      if (event.key.startsWith("Arrow")) {
+        const center = ({ x, y, width, height }: Bounds) => ({
+          x: x + width / 2,
+          y: y + height / 2,
+        });
+        const primary = boundsForFrame(frameKey) ?? boundsOf(active);
+        const next = directionalNeighbor(
+          positions.filter((position) => position !== active),
+          center(primary),
+          event.key,
+          (position) => center(boundsOf(position)),
+        );
+        if (next) selectOnPage(`${pageKey}/${next.frame.id}`, event);
+        event.preventDefault();
+        return;
+      }
+    }
     const pan = event.shiftKey ? 110 : 45;
     switch (event.key) {
       case "+":
@@ -1503,7 +1825,7 @@ function Studio() {
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 && event.button !== 1) return;
     const target = event.target as Element;
-    if (target.closest("button")) return;
+    if (target.closest("button, a, input, textarea, select, label")) return;
     stopAnimation();
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -1551,6 +1873,51 @@ function Studio() {
       );
   }
 
+  function focusVariant(id: string) {
+    if (!activeKey) return;
+    setHistorySelection({ root: activeKey, id });
+    document
+      .getElementById(`variant-card-${id}`)
+      ?.focus({ preventScroll: true });
+  }
+
+  function inspectVariant(id: string) {
+    if (!activeKey) return;
+    setHistorySelection({ root: activeKey, id });
+    artworkFocus.current = true;
+    navigate("frame", `${activeKey}@${id}`);
+  }
+
+  function returnToHistory() {
+    if (!activeKey) return;
+    if (variant && variantInfo)
+      setHistorySelection({ root: activeKey, id: variant });
+    historyFocus.current = true;
+    navigate("frame", activeKey);
+  }
+
+  useLayoutEffect(() => {
+    if (!historyView && artworkFocus.current) {
+      artworkFocus.current = false;
+      canvas.current?.focus({ preventScroll: true });
+    }
+    const previous = lastArtwork.current;
+    lastArtwork.current = focused && variant ? previewKey : undefined;
+    const backFromVariant = previous?.startsWith(activeKey + "@");
+    if (
+      !historyView ||
+      comparing ||
+      !selectedCard ||
+      (!historyFocus.current && !backFromVariant)
+    )
+      return;
+    historyFocus.current = false;
+    const restored = previous?.split("@")[1];
+    focusVariant(
+      graph.find(({ id }) => id === restored)?.id ?? selectedCard.id,
+    );
+  }, [historyView, selectedCard, comparing, frameKey]);
+
   function frameItems(view: "page" | "frame", nestedRoot?: string) {
     const select = (key: string, event: MouseEvent<HTMLButtonElement>) => {
       if (view === "frame") navigate("frame", key);
@@ -1565,6 +1932,66 @@ function Studio() {
       )
         navigate("frame", key);
     };
+    const roots = nestedRoot
+      ? [nestedRoot]
+      : positions.map(({ frame }) => `${pageKey}/${frame.id}`);
+    const visibleKeys = roots.flatMap((key) => [
+      ...(nestedRoot ? [] : [key]),
+      ...(nestedRoot || !collapsedFrames.has(key)
+        ? (renders[key]?.nested ?? []).map(({ id }) => `${key}/${id}`)
+        : []),
+    ]);
+    const tabKey = visibleKeys.includes(frameCursor ?? "")
+      ? frameCursor
+      : visibleKeys.includes(frameKey ?? "")
+        ? frameKey
+        : visibleKeys[0];
+    function rowProps(key: string, hasChildren = false) {
+      return {
+        "data-frame-row": key,
+        tabIndex: key === tabKey ? 0 : -1,
+        "aria-expanded": hasChildren ? !collapsedFrames.has(key) : undefined,
+        onFocus: () => setFrameCursor(key),
+        onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+            return;
+          switch (event.key) {
+            case "Enter":
+              navigate("frame", key);
+              break;
+            case "ArrowUp":
+            case "ArrowDown": {
+              const next = rowNeighbor(
+                event.currentTarget,
+                "[data-frame-row]",
+                event.key,
+              );
+              const target = next?.dataset.frameRow;
+              if (target) {
+                next?.focus();
+                if (view === "page") selectOnPage(target, event);
+                else navigate("frame", target, true);
+              }
+              break;
+            }
+            case "ArrowLeft":
+            case "ArrowRight":
+              if (hasChildren) {
+                setCollapsedFrames((previous) => {
+                  const next = new Set(previous);
+                  if (event.key === "ArrowLeft") next.add(key);
+                  else next.delete(key);
+                  return next;
+                });
+              }
+              break;
+            default:
+              return;
+          }
+          event.preventDefault();
+        },
+      };
+    }
     function nestedItems(key: string) {
       return renders[key]?.nested?.map((nested) => {
         const nestedKey = `${key}/${nested.id}`;
@@ -1573,6 +2000,7 @@ function Studio() {
             <Button
               variant="plain"
               className={navigationButtonClass}
+              {...rowProps(nestedKey)}
               aria-current={nestedKey === frameKey ? "true" : undefined}
               aria-pressed={
                 view === "page" ? selectedKeys.includes(nestedKey) : undefined
@@ -1598,18 +2026,50 @@ function Studio() {
           <Button
             variant="plain"
             className={navigationButtonClass}
+            {...rowProps(key, Boolean(children?.length))}
             aria-current={key === frameKey ? "true" : undefined}
             aria-pressed={
               view === "page" ? selectedKeys.includes(key) : undefined
             }
-            onClick={(event) => select(key, event)}
+            onClick={(event) => {
+              if (
+                children?.length &&
+                (event.target as Element).closest("[data-frame-disclosure]")
+              ) {
+                setCollapsedFrames((previous) => {
+                  const next = new Set(previous);
+                  if (!next.delete(key)) next.add(key);
+                  return next;
+                });
+                return;
+              }
+              select(key, event);
+            }}
             onDoubleClick={(event) => open(key, event)}
           >
             <Icon name={state?.status === "error" ? "warning" : "frame"} />
             <span>{frame.name}</span>
+            {frame.variants && (
+              <span
+                aria-hidden="true"
+                title={`${frame.variants.length} variants`}
+                className="ms-auto text-[10px] text-studio-muted"
+              >
+                {frame.variants.length}
+              </span>
+            )}
+            {!!children?.length && (
+              <span
+                data-frame-disclosure
+                className={collapsedFrames.has(key) ? "-rotate-90" : undefined}
+              >
+                <Icon name="chevron" />
+              </span>
+            )}
           </Button>
           {!!children?.length && (
             <ul
+              hidden={collapsedFrames.has(key)}
               className={
                 navigationListClass +
                 " mt-1 mb-1.5 ml-4 border-0 border-l border-solid border-studio-border pl-[7px] text-[12px] [&_svg]:size-3"
@@ -1728,14 +2188,24 @@ function Studio() {
             )}
           </nav>
         )}
-        <Button
-          className="ms-auto min-h-[26px] px-[9px] text-[12px] max-[660px]:col-start-2 max-[660px]:row-start-1"
-          title={`${exportName ? `Export ${exportName}` : exportLabel} using configured presets`}
-          disabled={!exportScope || exporting}
-          onClick={exportFromHeader}
-        >
-          {exporting ? "Exporting…" : exportLabel}
-        </Button>
+        <div className="ms-auto flex items-center gap-2 max-[660px]:col-start-2 max-[660px]:row-start-1">
+          <WorkspaceSearch
+            projects={projects}
+            onOpen={({ selector, variant }) => {
+              artworkFocus.current = true;
+              navigate("frame", selector, false, !variant);
+              canvas.current?.focus({ preventScroll: true });
+            }}
+          />
+          <Button
+            className="min-h-[26px] px-[9px] text-[12px]"
+            title={`${exportName ? `Export ${exportName}` : exportLabel} using configured presets`}
+            disabled={!exportScope || exporting}
+            onClick={exportFromHeader}
+          >
+            {exporting ? "Exporting…" : exportLabel}
+          </Button>
+        </div>
         {headerResult && (
           <div className="absolute top-[calc(100%+8px)] right-3 max-h-[45vh] w-[min(300px,calc(100vw-24px))] overflow-auto rounded-lg border border-solid border-studio-border bg-studio-surface py-3 pr-8 pl-3 whitespace-normal shadow-[0_8px_20px_#0004] [&_p]:mt-1.5 [&_p]:mb-0">
             <Button
@@ -1869,20 +2339,21 @@ function Studio() {
         ) : (
           <>
             <div
-              className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus:outline-none data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"
-              data-focused={focused || undefined}
+              className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-studio-accent data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"
+              data-focused={(focused && !historyView) || undefined}
               data-placing-thread={placingThread || undefined}
               data-thread-canvas
               style={{
                 cursor: placingThread && !isDragging ? "crosshair" : undefined,
-                backgroundPosition: focused
-                  ? undefined
-                  : `${view.x}px ${view.y}px`,
+                backgroundPosition:
+                  focused && !historyView
+                    ? undefined
+                    : `${view.x}px ${view.y}px`,
               }}
               ref={canvas}
               tabIndex={0}
               role="region"
-              aria-label="Design canvas. Arrow keys pan, plus and minus zoom, and zero fits the selected frame."
+              aria-label="Design canvas. Arrow keys select frames or pan. Shift and arrows pan, plus and minus zoom, and zero fits."
               data-dragging={isDragging || undefined}
               onKeyDown={keyDown}
               onPointerDown={startDrag}
@@ -1906,7 +2377,41 @@ function Studio() {
                 if (artboard) navigate("frame", `${pageKey}/${artboard}`);
               }}
             >
-              {page && visiblePositions.length ? (
+              {historyView && active && activeKey ? (
+                comparing ? (
+                  <VariantComparison
+                    frame={active.frame}
+                    selector={activeKey}
+                    variants={graph}
+                    sides={compareCards}
+                    view={{
+                      x: view.x - comparisonCenter.current.x,
+                      y: view.y - comparisonCenter.current.y,
+                      scale: view.scale,
+                    }}
+                    onInspect={inspectVariant}
+                    onChange={(index, id) => {
+                      const next: [string, string] = [
+                        compareCards[0].id,
+                        compareCards[1].id,
+                      ];
+                      next[index] = id;
+                      setComparison(next);
+                    }}
+                  />
+                ) : (
+                  <FrameHistory
+                    frame={active.frame}
+                    selector={activeKey}
+                    graph={graph}
+                    selected={selectedCard?.id}
+                    view={view}
+                    onFocus={focusVariant}
+                    onInspect={inspectVariant}
+                    onReveal={fit}
+                  />
+                )
+              ) : page && visiblePositions.length ? (
                 <div
                   data-canvas-world
                   className="absolute top-0 left-0 size-px origin-top-left"
@@ -1919,7 +2424,9 @@ function Studio() {
                   }
                 >
                   {visiblePositions.map((position) => {
-                    const key = `${page.projectId}/${page.id}/${position.frame.id}`;
+                    const base = `${page.projectId}/${page.id}/${position.frame.id}`;
+                    const key =
+                      focused && variant ? `${base}@${variant}` : base;
                     const nested =
                       renders[key]?.nested?.filter(({ id }) =>
                         selectedKeys.includes(`${key}/${id}`),
@@ -1937,9 +2444,13 @@ function Studio() {
                         active={isActive}
                         selected={selectedKeys.includes(key)}
                         focused={focused}
+                        variant={focused ? variant : undefined}
                         state={renders[key]}
                         selectedNested={nested}
-                        onSelect={(event) => selectOnPage(key, event)}
+                        onSelect={(event) => {
+                          canvas.current?.focus({ preventScroll: true });
+                          selectOnPage(key, event);
+                        }}
                         onState={(state) =>
                           setRenders((previous) => ({
                             ...previous,
@@ -1965,44 +2476,59 @@ function Studio() {
                             : "No designs found"}
                 </div>
               )}
-              {threadsOpen &&
-                viewThreads
-                  .filter(({ status }) => expandedThreads[status])
-                  .map((thread) => {
-                    const { point } = describeThread(thread.anchor);
-                    if (!point) return null;
-                    return (
-                      <ThreadPin
-                        key={thread.id}
-                        point={{
-                          x: view.x + point.x * view.scale,
-                          y: view.y + point.y * view.scale,
-                        }}
-                        number={threadNumbers.get(thread.id)!}
-                        selected={thread.id === threadId}
-                        resolved={thread.status === "resolved"}
-                        disabled={threadStore.busy || placingThread}
-                        placing={placingThread}
-                        onSelect={() =>
-                          selectThread(
-                            thread.id === threadId ? undefined : thread,
-                          )
-                        }
-                        onDrop={async (x, y) => {
-                          const anchor = anchorAt(x, y);
-                          if (!anchor) return;
-                          const result = await threadStore.save({
-                            action: "reattach",
-                            id: thread.id,
-                            revision: thread.revision,
-                            anchor,
-                          });
-                          if (result && thread.id === threadId)
-                            showSavedThread(result);
-                        }}
-                      />
-                    );
-                  })}
+              {visiblePins.map(({ thread, point }) => {
+                return (
+                  <ThreadPin
+                    key={thread.id}
+                    point={{
+                      x: view.x + point.x * view.scale,
+                      y: view.y + point.y * view.scale,
+                    }}
+                    number={threadNumbers.get(thread.id)!}
+                    selected={
+                      thread.id === threadId || thread.id === threadHighlight
+                    }
+                    tabIndex={thread.id === pinTab ? 0 : -1}
+                    onFocus={() => {
+                      setPinCursor(thread.id);
+                      setThreadHighlight(thread.id);
+                    }}
+                    onNavigate={(event) => {
+                      const next = directionalNeighbor(
+                        keyboardPins,
+                        point,
+                        event.key,
+                        (item) => item.point,
+                      );
+                      if (next) {
+                        const button = document.getElementById(
+                          `pin-${next.thread.id}`,
+                        );
+                        button?.focus({ preventScroll: true });
+                      }
+                    }}
+                    id={`pin-${thread.id}`}
+                    resolved={thread.status === "resolved"}
+                    disabled={threadStore.busy || placingThread}
+                    placing={placingThread}
+                    onSelect={() =>
+                      selectThread(thread.id === threadId ? undefined : thread)
+                    }
+                    onDrop={async (x, y) => {
+                      const anchor = anchorAt(x, y);
+                      if (!anchor) return;
+                      const result = await threadStore.save({
+                        action: "reattach",
+                        id: thread.id,
+                        revision: thread.revision,
+                        anchor,
+                      });
+                      if (result && thread.id === threadId)
+                        showSavedThread(result);
+                    }}
+                  />
+                );
+              })}
               {threadsOpen &&
                 threadDraft &&
                 (() => {
@@ -2023,8 +2549,113 @@ function Studio() {
                   );
                 })()}
             </div>
+            {historyView && active && selectedCard && (
+              <div className="dk-history-bar">
+                <strong>
+                  {comparing
+                    ? "Compare variants"
+                    : `Frame history · ${graph.length} ${graph.length === 1 ? "variant" : "variants"}`}
+                </strong>
+                {comparing ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      className="dk-history-action"
+                      onClick={() =>
+                        setComparison([compareCards[1].id, compareCards[0].id])
+                      }
+                    >
+                      Swap sides
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="dk-history-action"
+                      onClick={fitSelection}
+                    >
+                      <Icon name="fit" /> Fit both
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="dk-history-action"
+                      onClick={() => {
+                        historyFocus.current = true;
+                        setComparison(undefined);
+                      }}
+                    >
+                      Back to history
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      className="dk-history-action"
+                      onClick={() => inspectVariant(selectedCard.id)}
+                    >
+                      Inspect variant
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="dk-history-action"
+                      disabled={graph.length < 2}
+                      onClick={() => {
+                        const other =
+                          selectedCard.parent ??
+                          graph.find(({ id }) => id !== selectedCard.id)?.id;
+                        if (other) setComparison([selectedCard.id, other]);
+                      }}
+                    >
+                      Compare variants
+                    </Button>
+                    <CopyButton
+                      label="Copy variant link"
+                      hint="Copy direct link to this variant"
+                      text={variantLink(`${activeKey}@${selectedCard.id}`)}
+                    />
+                    {(selectedCard.declaration ?? active.frame.declaration) && (
+                      <a
+                        className="dk-history-action inline-flex items-center gap-1 text-studio-muted hover:text-studio-accent"
+                        href={editorUrl(
+                          (selectedCard.declaration ??
+                            active.frame.declaration)!,
+                        )}
+                      >
+                        <Icon name="editor" /> Open in editor
+                      </a>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            {focused && !historyView && graph.length > 0 && (
+              <div className="dk-history-bar">
+                <Button
+                  variant="outline"
+                  className="dk-history-action"
+                  onClick={returnToHistory}
+                >
+                  Back to history
+                </Button>
+                <strong>
+                  {variantInfo?.name ??
+                    selectedCard?.name ??
+                    active?.frame.name}
+                </strong>
+                {(variant ?? active?.frame.activeVariant) ===
+                  active?.frame.activeVariant && (
+                  <span className="dk-variant-badge">Active</span>
+                )}
+              </div>
+            )}
             <div
-              className="absolute bottom-3 left-1/2 z-1 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-solid border-studio-border bg-studio-surface px-1.5 py-0.5 max-[660px]:top-3 max-[660px]:bottom-auto"
+              className={
+                "absolute bottom-3 left-1/2 z-1 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-solid border-studio-border bg-studio-surface px-1.5 py-0.5 " +
+                (historyView
+                  ? ""
+                  : focused && graph.length
+                    ? "max-[660px]:top-[56px] max-[660px]:bottom-auto"
+                    : "max-[660px]:top-3 max-[660px]:bottom-auto")
+              }
               aria-label="Canvas controls"
             >
               <Button
@@ -2067,7 +2698,7 @@ function Studio() {
             </div>
           </>
         )}
-        {page && !overview && (
+        {page && !overview && !historyView && (
           <nav
             className={
               panelClass +
@@ -2092,10 +2723,10 @@ function Studio() {
                   }
                   onToggle={() => setFramesOpen((open) => !open)}
                 />
-                <div id="dk-frame-list" hidden={!framesOpen}>
+                <div id="dk-frame-list" data-keyboard-list hidden={!framesOpen}>
                   <ul className={navigationListClass}>
                     {focused
-                      ? frameItems("frame", activeKey)
+                      ? frameItems("frame", previewKey)
                       : frameItems("page")}
                   </ul>
                 </div>
@@ -2116,8 +2747,23 @@ function Studio() {
                 moving={movingThread}
                 store={threadStore}
                 describe={describeThread}
+                reattachOptions={(thread) => {
+                  const { frame } = splitFrameSelector(thread.anchor.selector);
+                  const match = positions.find(
+                    (item) => item.frame.id === frame,
+                  )?.frame;
+                  if (!match) return [];
+                  const base = `${pageKey}/${frame}`;
+                  return (
+                    match.variants?.map(({ id, name }) => ({
+                      selector: `${base}@${id}`,
+                      name,
+                    })) ?? [{ selector: base, name: match.name }]
+                  );
+                }}
                 onDismiss={clearThreadSelection}
                 onSelect={selectThread}
+                onHighlight={setThreadHighlight}
                 onSaved={showSavedThread}
                 viewport={canvas}
                 sidebar={frameList}
@@ -2130,8 +2776,9 @@ function Studio() {
                   if (!placingThread)
                     canvas.current?.focus({ preventScroll: true });
                 }}
-                onMove={(thread) => {
+                onMove={(thread, target) => {
                   clearThreadSelection();
+                  if (target) navigate("frame", target, false, true);
                   setSelectedThread(thread);
                   setMovingThread(true);
                   setPlacingThread(true);
@@ -2142,13 +2789,22 @@ function Studio() {
             )}
           </nav>
         )}
-        {!overview && page && active && (
+        {!overview && page && active && !historyView && (
           <Inspector
             key={selectedKeys.join(",")}
             panelRef={inspector}
             selectors={selectedKeys}
             selectionReady={selectionReady}
-            frame={active.frame}
+            frame={
+              variantInfo
+                ? {
+                    ...active.frame,
+                    name: variantInfo.name,
+                    declaration:
+                      variantInfo.declaration ?? active.frame.declaration,
+                  }
+                : active.frame
+            }
             nested={selectedNested}
             state={activeState}
             exporting={exporting}

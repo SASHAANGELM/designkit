@@ -1,4 +1,4 @@
-import { Frame, Page, Project, Root } from "@sashaangelm/designkit";
+import { Frame, Page, Project, Root, Variant } from "@sashaangelm/designkit";
 
 export default function App() {
   return (
@@ -11,7 +11,9 @@ export default function App() {
             width={1080}
             height={1080}
             background="#fff"
-          />
+          >
+            <Variant id="original" name="Original" />
+          </Frame>
         </Page>
       </Project>
     </Root>

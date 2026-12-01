@@ -21,10 +21,19 @@ export interface NestedInfo extends FrameInfo {
   exportError?: string;
 }
 
+export interface VariantInfo {
+  id: string;
+  name: string;
+  parent?: string;
+  declaration?: FrameSource;
+}
+
 export interface RootInfo extends FrameInfo {
   x?: number;
   y?: number;
   nested?: NestedInfo[];
+  activeVariant?: string;
+  variants?: VariantInfo[];
 }
 
 export interface PageInfo {

@@ -18,3 +18,5 @@ export type {
   StackProps,
 } from "./primitives.js";
 export type { ProjectConfig } from "./project.js";
+export { Variant } from "./variants.js";
+export type { VariantProps } from "./variants.js";

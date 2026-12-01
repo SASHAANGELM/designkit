@@ -304,12 +304,18 @@ program
   .option("--force", "Render again and allow replacing existing output files")
   .addOption(new Option("--overwrite").hideHelp())
   .option("--watch", "Export again when workspace files change")
+  .option(
+    "--dry-run",
+    "Report planned exports without writing files or cache entries",
+  )
   .option("--json", "Output JSON (one report per run in watch mode)")
   .action(
     async ({ watch, ...options }: ExportOptions & { watch?: boolean }) => {
       const project = process.cwd();
       try {
         validateSelection(options);
+        if (watch && options.dryRun)
+          throw new Error("Choose --watch or --dry-run.");
       } catch (error) {
         report(
           "export",
@@ -346,6 +352,10 @@ program
           !watch,
         );
         if (!json) {
+          for (const job of result.plan ?? [])
+            console.log(
+              `${job.status} ${job.path} (${job.width}×${job.height})`,
+            );
           for (const file of result.files)
             console.log(
               `${file.status === "cached" ? "Cached" : "Rendered"} ${file.path} (${file.width}×${file.height})`,

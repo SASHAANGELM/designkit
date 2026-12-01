@@ -1,5 +1,17 @@
+import { z } from "zod";
 import { exportPresetSchema, idSchema } from "./definitions.js";
 import type { ExportPreset } from "./definitions.js";
+
+const id = "[a-zA-Z0-9][a-zA-Z0-9_-]*";
+export const frameSelectorSchema = z
+  .string()
+  .regex(new RegExp(`^${id}/${id}/${id}(?:@${id})?(?:/${id})?$`));
+
+export function splitFrameSelector(selector: string) {
+  const [project, page, artboard = "", nested] = selector.split("/");
+  const [frame, variant] = artboard.split("@");
+  return { project, page, frame, variant, nested };
+}
 
 export interface Selection {
   all?: boolean;
@@ -13,6 +25,7 @@ export interface ExportOptions extends Selection {
   scale?: number;
   quality?: number;
   transparent?: boolean;
+  dryRun?: boolean;
   force?: boolean;
   overwrite?: boolean;
 }
@@ -28,9 +41,9 @@ export function validateSelection({ all, project, page, frame }: Selection) {
   if (page !== undefined && !validSelector(page, 2, 2))
     throw new Error("Invalid page selector. Use project/page.");
   for (const selector of frame ?? []) {
-    if (!validSelector(selector, 3, 4)) {
+    if (!frameSelectorSchema.safeParse(selector).success) {
       throw new Error(
-        `Invalid selector "${selector}". Use project/page/frame or project/page/frame/nested.`,
+        `Invalid selector "${selector}". Use project/page/frame[@variant][/nested].`,
       );
     }
   }

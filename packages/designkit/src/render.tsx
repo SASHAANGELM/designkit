@@ -2,7 +2,7 @@ import { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import loadEntry, { source } from "virtual:designkit-registry";
 import { CatalogContext } from "./catalog.js";
-import { idSchema } from "./definitions.js";
+import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
 import { inspectNested } from "./nested.js";
 import type { FrameInfo, RegistryReport, RootInfo } from "./render-types.js";
 
@@ -125,7 +125,21 @@ function readCatalog(): RegistryReport {
         "data-designkit-artboard",
         "frame",
         `${project.id}/${page.id}/`,
-      ).map(({ metadata }) => metadata),
+      ).flatMap(({ metadata }) => {
+        const { historyError, ...frame } = metadata as RootInfo & {
+          historyError?: string;
+        };
+        if (!historyError) return [frame];
+        const selector = `${project.id}/${page.id}/${frame.id}`;
+        errors.push({
+          code: "INVALID_VARIANTS",
+          message: `${selector}: ${historyError}`,
+          selector,
+          source: frame.declaration?.file ?? source,
+          declaration: frame.declaration,
+        });
+        return [];
+      }),
     })),
   }));
   return { projects, errors };
@@ -154,12 +168,10 @@ async function main() {
     return;
   }
 
-  const [, , project, page, frame, ...extra] = location.pathname.split("/");
-  const selector = [project, page, frame].join("/");
-  if (
-    extra.length ||
-    [project, page, frame].some((id) => !idSchema.safeParse(id).success)
-  ) {
+  const selector = location.pathname.slice("/render/".length);
+  const { project, page, frame, variant, nested } =
+    splitFrameSelector(selector);
+  if (nested || !frameSelectorSchema.safeParse(selector).success) {
     throw new Error(`Unknown frame: ${selector}`);
   }
   if (new URLSearchParams(location.search).has("static")) {
@@ -170,7 +182,7 @@ async function main() {
   }
   root.render(
     <CatalogContext.Provider
-      value={{ scope: "entry", selection: { project, page, frame } }}
+      value={{ scope: "entry", selection: { project, page, frame, variant } }}
     >
       <Entry />
       <Readiness selector={selector} />

@@ -852,3 +852,128 @@ test("reports duplicate IDs within their own scopes", async () => {
     ],
   });
 });
+
+test("preflights active and exact variants without changing the workspace", async () => {
+  const path = "test/graphics/card";
+  const active = path + "/mark";
+  const exact = path + "@2x";
+  const nested = exact + "/mark";
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
+  await writeFile(
+    join(project, "src/designkit.root.tsx"),
+    `
+    import { Root, Project, Page, Frame, Variant } from "@sashaangelm/designkit";
+    export default function App() {
+      return <Root><Project id="test" name="Test"><Page id="graphics" name="Graphics">
+        <Frame id="card" name="Card" width={101} height={81} activeVariant="current">
+          <Variant id="2x" name="Original">
+            <Frame id="mark" width={31} height={21} style={{ position: "absolute", left: 4.25, top: 2.75 }} background="blue" />
+          </Variant>
+          <Variant id="current" name="Current" parent="2x">
+            <Frame id="mark" width={38} height={24} background="gold" />
+          </Variant>
+        </Frame>
+        <Frame id="collision" name="Collision" width={100} height={100} exports={[{ format: "png" }, { format: "png", transparent: false }]} />
+      </Page></Project></Root>;
+    }
+  `,
+  );
+  const args = [
+    "--frame",
+    active,
+    "--frame",
+    exact,
+    "--frame",
+    nested,
+    "--scale",
+    "1.5",
+  ];
+  const before = (await readdir(project, { recursive: true })).sort();
+  const preflight = await invoke("export", "--dry-run", ...args);
+  expect(preflight.code, JSON.stringify(preflight.report)).toBe(0);
+  expect(preflight.report.files).toEqual([]);
+  expect(preflight.report.plan).toMatchObject([
+    {
+      selector: active,
+      variant: "current",
+      status: "render",
+      path: "output/test/graphics/card/mark@1.5x.png",
+    },
+    {
+      selector: exact,
+      variant: "2x",
+      status: "render",
+      path: "output/test/graphics/card@2x/@frame@1.5x.png",
+    },
+    {
+      selector: nested,
+      variant: "2x",
+      status: "render",
+      path: "output/test/graphics/card@2x/mark@1.5x.png",
+    },
+  ]);
+  expect((await readdir(project, { recursive: true })).sort()).toEqual(before);
+  const rendered = await invoke("export", ...args);
+  expect(rendered.code, JSON.stringify(rendered.report)).toBe(0);
+  for (const [
+    index,
+    { path, width, height, variant },
+  ] of rendered.report.files.entries()) {
+    expect(preflight.report.plan[index]).toMatchObject({
+      path,
+      width,
+      height,
+      variant,
+    });
+  }
+  const manifest = join(project, ".designkit/cache/exports.json");
+  const cacheBefore = await readFile(manifest);
+  const reused = await invoke("export", "--dry-run", ...args);
+  expect(
+    reused.report.plan.map(({ status }: { status: string }) => status),
+  ).toEqual(["reuse", "reuse", "reuse"]);
+  expect(await readFile(manifest)).toEqual(cacheBefore);
+  const two = await invoke(
+    "export",
+    "--dry-run",
+    "--frame",
+    path,
+    "--frame",
+    exact,
+    "--scale",
+    "2",
+  );
+  expect(two.report.plan[0].path).toBe("output/test/graphics/card@2x.png");
+  expect(two.report.plan[1].path).toBe(
+    "output/test/graphics/card@2x/@frame@2x.png",
+  );
+  await writeFile(join(project, two.report.plan[0].path), "Untracked content");
+  const blocked = await invoke(
+    "export",
+    "--dry-run",
+    "--frame",
+    path,
+    "--scale",
+    "2",
+  );
+  expect(blocked.code).toBe(1);
+  expect(blocked.report.plan[0]).toMatchObject({
+    selector: path,
+    variant: "current",
+    status: "blocked",
+  });
+  expect(await readFile(join(project, two.report.plan[0].path), "utf8")).toBe(
+    "Untracked content",
+  );
+  expect(await readFile(manifest)).toEqual(cacheBefore);
+  const collisionArgs = ["--frame", "test/graphics/collision"];
+  const collision = await invoke("export", "--dry-run", ...collisionArgs);
+  const actualCollision = await invoke("export", ...collisionArgs);
+  expect(collision.code).toBe(1);
+  expect(collision.report.errors).toEqual(actualCollision.report.errors);
+  expect(
+    collision.report.plan.map(({ status }: { status: string }) => status),
+  ).toEqual(["blocked", "blocked"]);
+  const invalid = await invoke("export", "--dry-run", "--watch", ...args);
+  expect(invalid.code).toBe(2);
+}, 30_000);

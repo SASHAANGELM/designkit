@@ -12,7 +12,8 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 import { annotationDirectories } from "./thread-types.js";
-import { exportPresetSchema } from "./definitions.js";
+import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
+import { exportPresetSchema, idSchema } from "./definitions.js";
 import type { ExportPreset } from "./definitions.js";
 import { isInside, outputPath, writeOutput } from "./output.js";
 import type { LoadedProject } from "./project.js";
@@ -29,14 +30,12 @@ export type ExportStatus = {
 
 const manifestPath = exportCacheDirectory + "/exports.json";
 const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
-const selectorSchema = z
-  .string()
-  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]*){2,3}$/);
 const positiveInteger = z.number().int().positive();
 const dimensions = { width: positiveInteger, height: positiveInteger };
 
 export const exportJobSchema = z.object({
-  selector: selectorSchema,
+  selector: frameSelectorSchema,
+  variant: idSchema.optional(),
   source: z.string(),
   declaration: z
     .object({
@@ -46,10 +45,19 @@ export const exportJobSchema = z.object({
     })
     .optional(),
   ...dimensions,
+  bounds: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      width: z.number(),
+      height: z.number(),
+    })
+    .optional(),
   preset: exportPresetSchema,
 });
 const recordSchema = z.object({
-  selector: selectorSchema,
+  selector: frameSelectorSchema,
+  variant: idSchema.optional(),
   path: z.string(),
   ...dimensions,
   preset: exportPresetSchema,
@@ -74,6 +82,14 @@ function emptyManifest(): ExportManifest {
   return { version: 2, files: {}, plans: {} };
 }
 
+function exportStem(output: string, selector: string) {
+  const { project, page, frame, variant, nested } =
+    splitFrameSelector(selector);
+  return variant
+    ? join(output, project, page, `${frame}@${variant}`, nested ?? "@frame")
+    : join(output, project, page, frame, ...(nested ? [nested] : []));
+}
+
 export function exportFilename(
   config: LoadedProject,
   selector: string,
@@ -81,7 +97,7 @@ export function exportFilename(
 ) {
   const suffix = preset.scale === 1 ? "" : `@${preset.scale}x`;
   return portablePath(
-    join(config.output, ...selector.split("/")) + suffix + "." + preset.format,
+    exportStem(config.output, selector) + suffix + "." + preset.format,
   );
 }
 
@@ -297,7 +313,7 @@ async function readFrameExportStatus(
   selector: string,
   getSnapshot: () => Promise<[string | undefined, ExportManifest]>,
 ): Promise<ExportStatus[]> {
-  const stem = resolve(config.root, config.output, ...selector.split("/"));
+  const stem = resolve(config.root, exportStem(config.output, selector));
   const directory = dirname(stem);
   if (!isInside(config.root, directory)) return [];
   const entries = await realpath(directory).then(

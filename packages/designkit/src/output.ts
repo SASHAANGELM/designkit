@@ -27,6 +27,7 @@ export async function outputPath(
   project: string,
   name: string,
   overwrite = false,
+  createDirectories = true,
 ) {
   const root = await realpath(project);
   const full = resolve(root, name);
@@ -45,15 +46,17 @@ export async function outputPath(
   let parent = root;
   for (const part of parts.slice(0, -1)) {
     parent = join(parent, part);
-    await mkdir(parent).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    if (
-      !(await lstat(parent)).isDirectory() ||
-      !isInside(root, await realpath(parent))
-    ) {
-      throw new Error(`Unsafe output directory: ${parent}`);
+    if (createDirectories) {
+      await mkdir(parent).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
     }
+    const info = await lstat(parent).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (!info && !createDirectories) break;
+    if (!info?.isDirectory() || !isInside(root, await realpath(parent)))
+      throw new Error(`Unsafe output directory: ${parent}`);
   }
 
   const existing = await lstat(full).catch((error: NodeJS.ErrnoException) => {

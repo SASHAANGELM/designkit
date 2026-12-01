@@ -41,6 +41,12 @@ Run the same export again after editing. Designkit reuses a matching image, or r
 
 With Studio running, edit `src/designkit.root.tsx` and save to update the preview. Select a frame and use the **Open in editor** icon beside **Copy source location** in the inspector to jump to its declaration in VS Code.
 
+### Browse and compare variants
+
+Declare an original and its revisions with `<Variant>` in your frame. Studio previews the active artwork on the page. Open the frame to see its history, inspect or compare variants, and copy a link to an exact version. Use the arrow keys to navigate the canvas or sidebar, and Ctrl/Command + K to search the workspace. [Frame history and keyboard controls](docs/SDK.md#author-frame-history)
+
+Preview an export with `npm run export -- --dry-run --frame workspace/main/blank --json` to check the destination, dimensions, and whether Designkit would render, reuse, or block it.
+
 ### Give an agent feedback on a design
 
 Choose the **Create thread** or **Place pin** icon beside **Threads** in the left sidebar, then click a frame or an empty part of the page. Open a thread from the sidebar or its canvas pin to read and reply in a popup. Open **Thread actions** in the popup to copy an agent brief, run the thread in a configured local agent, or resolve it. Resolved threads move into the collapsed **Resolved** group. [Local launcher setup](docs/SDK.md#run-threads-in-a-local-agent)

@@ -52,6 +52,8 @@ export type DesignThread = ThreadRecord & {
   conversationRevision: string;
 };
 
+export type ThreadGroup = DesignThread["status"] | "unattached";
+
 export type ThreadChange =
   | { action: "create"; anchor: ThreadAnchor; text: string }
   | { action: "reply"; id: string; text: string }

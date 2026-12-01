@@ -1,3 +1,5 @@
+import { rowNeighbor } from "./studio-navigation.js";
+import type { KeyboardEvent } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -10,8 +12,10 @@ import type {
   ThreadChange,
   ThreadRequest,
   DesignThread,
+  ThreadGroup,
 } from "./thread-types.js";
 import { Button } from "./studio-ui/button.js";
+import { NativeSelect } from "./studio-ui/native-select.js";
 import { Icon } from "./studio-ui/icon.js";
 import { SidebarSectionHeading } from "./studio-ui/sidebar-section-heading.js";
 import {
@@ -155,6 +159,7 @@ export function useStudioThreads(open: boolean) {
 type ThreadContext = {
   label: string;
   warning?: string;
+  unattached?: boolean;
   source?: string;
   nearby?: string;
   point?: { x: number; y: number };
@@ -221,10 +226,12 @@ export function ThreadsPanel({
   moving,
   store,
   describe,
+  reattachOptions,
   onDismiss,
   onPlace,
   onMove,
   onSelect,
+  onHighlight,
   onCancelDraft,
   onSaved,
   viewport,
@@ -235,9 +242,9 @@ export function ThreadsPanel({
   threads: DesignThread[];
   numberOf: (thread: DesignThread) => number;
   visible: boolean;
-  expanded: Record<DesignThread["status"], boolean>;
+  expanded: Record<ThreadGroup, boolean>;
   onToggle: () => void;
-  onToggleSection: (status: DesignThread["status"]) => void;
+  onToggleSection: (status: ThreadGroup) => void;
   selected?: DesignThread;
   draft?: ThreadAnchor;
   placing: boolean;
@@ -246,8 +253,12 @@ export function ThreadsPanel({
   describe: (anchor: ThreadAnchor, includeNearby?: boolean) => ThreadContext;
   onDismiss: () => void;
   onPlace: () => void;
-  onMove: (thread: DesignThread) => void;
+  onMove: (thread: DesignThread, target?: string) => void;
+  reattachOptions: (
+    thread: DesignThread,
+  ) => { selector: string; name: string }[];
   onSelect: (thread?: DesignThread) => void;
+  onHighlight: (id?: string) => void;
   onCancelDraft: () => void;
   onSaved: (thread: DesignThread) => void;
   viewport: ElementRef;
@@ -255,6 +266,8 @@ export function ThreadsPanel({
   inspector: ElementRef;
   screenPoint?: Point;
 }) {
+  const [reattachTarget, setReattachTarget] = useState("");
+  const [cursor, setCursor] = useState<string>();
   const [feedback, setFeedback] = useState("");
   const [popupFeedback, setPopupFeedback] = useState("");
   const [selecting, setSelecting] = useState(false);
@@ -263,8 +276,21 @@ export function ThreadsPanel({
   const [launchFromPopup, setLaunchFromPopup] = useState(false);
   const anchor = draft ?? selected?.anchor;
   const selectedNumber = selected && numberOf(selected);
-  const open = threads.filter(({ status }) => status === "open");
-  const resolved = threads.filter(({ status }) => status === "resolved");
+  const unattached = threads.filter(
+    ({ anchor }) => describe(anchor).unattached,
+  );
+  const open = threads.filter(
+    (thread) => thread.status === "open" && !unattached.includes(thread),
+  );
+  const resolved = threads.filter(
+    (thread) => thread.status === "resolved" && !unattached.includes(thread),
+  );
+  const visibleRows = [
+    ...(expanded.open ? open : []),
+    ...(expanded.resolved ? resolved : []),
+    ...(expanded.unattached ? unattached : []),
+  ];
+  const tabRow = visibleRows.find(({ id }) => id === cursor) ?? visibleRows[0];
   const checkedOpen = open.filter(({ id }) => checked.includes(id));
   const latest =
     selected && store.threads?.find(({ id }) => id === selected.id);
@@ -289,6 +315,7 @@ export function ThreadsPanel({
 
   function select(thread?: DesignThread) {
     setPopupFeedback("");
+    setReattachTarget("");
     if (launchFromPopup) setLaunchItems(undefined);
     onSelect(thread);
   }
@@ -367,6 +394,7 @@ export function ThreadsPanel({
 
   function actionsFor(thread: DesignThread, fromPopup = false) {
     const current = store.threads?.find(({ id }) => id === thread.id);
+    const detached = Boolean(describe(thread.anchor).unattached);
     const outdated = !current || current.revision !== thread.revision;
     const disabled = store.busy || outdated;
     const action = (
@@ -408,8 +436,9 @@ export function ThreadsPanel({
             if (result && selected?.id === result.id) onSaved(result);
           },
         )}
-        {action("Move pin", () => onMove(thread))}
-        {current?.status === "open" &&
+        {!detached && action("Move pin", () => onMove(thread))}
+        {!detached &&
+          current?.status === "open" &&
           launcher?.name &&
           !launcher.running &&
           action("Run in agent", () => {
@@ -443,6 +472,9 @@ export function ThreadsPanel({
       <ul className="m-0 grid grid-cols-1 list-none gap-1 p-0">
         {items.map((thread) => {
           const firstReply = thread.replies[0];
+          const anchorLabel = thread.anchor.selector.includes("@")
+            ? describe(thread.anchor).label
+            : undefined;
           const author =
             !thread.text && firstReply?.author === "agent" ? "Agent" : "User";
           return (
@@ -468,14 +500,38 @@ export function ThreadsPanel({
               <Button
                 variant="plain"
                 data-thread-trigger
+                data-thread-row={thread.id}
+                tabIndex={thread === tabRow ? 0 : -1}
+                onFocus={() => {
+                  setCursor(thread.id);
+                  onHighlight(thread.id);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+                    return;
+                  if (
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.shiftKey
+                  )
+                    return;
+                  rowNeighbor(
+                    event.currentTarget,
+                    "[data-thread-row]",
+                    event.key,
+                  )?.focus();
+                  event.preventDefault();
+                }}
                 className="flex min-w-0 flex-1 items-start justify-start gap-2 overflow-hidden rounded-md border border-solid border-transparent p-[7px] pe-[34px] text-left text-studio-foreground hover:bg-studio-surface aria-current:border-[#51436e] aria-current:bg-studio-accent-surface"
                 aria-current={
                   thread.id === selected?.id && !draft ? "true" : undefined
                 }
                 disabled={store.busy}
-                onClick={() =>
-                  select(thread.id === selected?.id ? undefined : thread)
-                }
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  select(thread.id === selected?.id ? undefined : thread);
+                }}
               >
                 <span
                   className="grid size-[21px] shrink-0 place-items-center rounded-[7px_7px_7px_2px] border border-solid border-[#51436e] bg-studio-accent-surface text-[11px] font-[650] text-[#ded4ff] data-resolved:border-[#706c7b] data-resolved:bg-[#373541] data-resolved:text-[#e1deeb]"
@@ -487,6 +543,11 @@ export function ThreadsPanel({
                   <strong>
                     {thread.text || firstReply ? author : "Empty thread"}
                   </strong>
+                  {anchorLabel && (
+                    <small className="truncate text-studio-muted">
+                      {anchorLabel}
+                    </small>
+                  )}
                   {(thread.text || firstReply) && (
                     <span className="truncate font-normal text-studio-muted">
                       {thread.text || firstReply?.text}
@@ -508,6 +569,7 @@ export function ThreadsPanel({
 
   return (
     <section
+      data-keyboard-list
       aria-labelledby="dk-threads-title"
       className="grid min-h-0 flex-1 grid-cols-1 content-start gap-[7px] overflow-x-hidden overflow-y-auto p-px"
       onKeyDown={(event) => {
@@ -647,6 +709,7 @@ export function ThreadsPanel({
         {visible && anchor && (!moving || draft) && (
           <ThreadPopup
             key={draft ? "draft" : selected?.id}
+            threadId={!draft ? selected?.id : undefined}
             viewport={viewport}
             sidebar={sidebar}
             inspector={inspector}
@@ -780,6 +843,51 @@ export function ThreadsPanel({
                       {describe(anchor).warning}
                     </p>
                   )}
+                  {describe(anchor).unattached && (
+                    <form
+                      className="grid gap-2 px-3 pt-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const options = reattachOptions(selected);
+                        const target =
+                          options.find(
+                            ({ selector }) => selector === reattachTarget,
+                          ) ?? options[0];
+                        onMove(selected, target?.selector);
+                      }}
+                    >
+                      {reattachOptions(selected).length > 0 && (
+                        <label className="grid gap-1">
+                          Reattach to
+                          <NativeSelect
+                            value={
+                              reattachTarget ||
+                              reattachOptions(selected)[0].selector
+                            }
+                            onChange={(event) =>
+                              setReattachTarget(event.target.value)
+                            }
+                          >
+                            {reattachOptions(selected).map(
+                              ({ selector, name }) => (
+                                <option key={selector} value={selector}>
+                                  {name}
+                                </option>
+                              ),
+                            )}
+                          </NativeSelect>
+                        </label>
+                      )}
+                      <Button
+                        variant="outline"
+                        className="justify-self-start px-2 py-1"
+                        disabled={store.busy || stale}
+                        type="submit"
+                      >
+                        Reattach thread
+                      </Button>
+                    </form>
+                  )}
                   {popupFeedback && (
                     <p
                       className="m-0 px-3 pt-2 text-studio-muted"
@@ -810,6 +918,7 @@ export function ThreadsPanel({
             [
               ["open", "Open", open],
               ["resolved", "Resolved", resolved],
+              ["unattached", "Unattached", unattached],
             ] as const
           ).map(
             ([status, label, items]) =>
@@ -871,6 +980,7 @@ const textareaClass =
 const composerButtonClass = "min-h-[26px] px-2.5 text-xs";
 
 function ThreadPopup({
+  threadId,
   viewport,
   sidebar,
   inspector,
@@ -883,6 +993,7 @@ function ThreadPopup({
   onOutsideClick,
   children,
 }: {
+  threadId?: string;
   viewport: ElementRef;
   sidebar: ElementRef;
   inspector: ElementRef;
@@ -1047,8 +1158,27 @@ function ThreadPopup({
 
   function close() {
     onClose();
-    if (previousFocus.current?.isConnected)
-      previousFocus.current.focus({ preventScroll: true });
+    const opener = previousFocus.current;
+    const row =
+      threadId &&
+      document.querySelector<HTMLElement>(`[data-thread-row="${threadId}"]`);
+    const list = document.querySelector<HTMLElement>(
+      "[data-thread-row][tabindex='0'],  #dk-threads-title button",
+    );
+    const fallback =
+      opener?.matches("[data-thread-row]") || opener === document.body
+        ? row && row.getClientRects().length
+          ? row
+          : (list ?? viewport.current)
+        : viewport.current;
+    const target =
+      opener &&
+      opener !== document.body &&
+      opener.isConnected &&
+      opener.getClientRects().length
+        ? opener
+        : fallback;
+    target?.focus({ preventScroll: true });
   }
 
   const host = viewport.current?.parentElement;
@@ -1057,6 +1187,7 @@ function ThreadPopup({
     <section
       ref={popup}
       aria-label={title}
+      data-thread-conversation
       tabIndex={-1}
       style={style}
       className="absolute z-3 flex min-h-0 flex-col overflow-auto overscroll-contain rounded-[10px] border border-solid border-[#494552] bg-studio-popover shadow-[0_12px_32px_#0008] focus:outline-none"
@@ -1084,6 +1215,16 @@ function ThreadPopup({
           <ThreadMenu label="Thread actions" inPopup>
             {actions}
           </ThreadMenu>
+        )}
+        {threadId && (
+          <Button
+            variant="plain"
+            className={iconButtonClass}
+            aria-label="Close conversation"
+            onClick={close}
+          >
+            <Icon name="close" />
+          </Button>
         )}
       </header>
       {children}
@@ -1336,6 +1477,10 @@ function ThreadConversation({
 }
 
 export function ThreadPin({
+  id,
+  tabIndex,
+  onFocus,
+  onNavigate,
   point,
   number,
   selected,
@@ -1345,6 +1490,10 @@ export function ThreadPin({
   onSelect,
   onDrop,
 }: {
+  id: string;
+  tabIndex: number;
+  onFocus: () => void;
+  onNavigate: (event: KeyboardEvent<HTMLButtonElement>) => void;
   point: Point;
   number: number;
   selected: boolean;
@@ -1360,6 +1509,21 @@ export function ThreadPin({
   return (
     <Button
       variant="plain"
+      id={id}
+      tabIndex={tabIndex}
+      onFocus={onFocus}
+      onKeyDown={(event) => {
+        if (
+          !event.key.startsWith("Arrow") ||
+          event.shiftKey ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey
+        )
+          return;
+        event.preventDefault();
+        onNavigate(event);
+      }}
       className="studio-thread-pin cursor-grab touch-none active:cursor-grabbing aria-pressed:z-2"
       style={{
         left: point.x + (offset?.x ?? 0),
@@ -1414,7 +1578,10 @@ export function ThreadPin({
         setOffset(undefined);
       }}
       onClick={(event) => {
-        if (!suppressClick.current || event.detail === 0) onSelect();
+        if (!suppressClick.current || event.detail === 0) {
+          event.currentTarget.focus({ preventScroll: true });
+          onSelect();
+        }
         suppressClick.current = false;
       }}
     >

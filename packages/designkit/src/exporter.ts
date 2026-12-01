@@ -14,7 +14,11 @@ import {
 } from "./export-metadata.js";
 import type { ExportPlan, ExportRecord } from "./export-metadata.js";
 import { OutputExistsError, outputPath, writeOutput } from "./output.js";
-import { resolvePreset, validateSelection } from "./selection.js";
+import {
+  resolvePreset,
+  splitFrameSelector,
+  validateSelection,
+} from "./selection.js";
 import type { ExportOptions } from "./selection.js";
 import { startServer } from "./server.js";
 import { loadProject } from "./project.js";
@@ -33,6 +37,8 @@ interface Artboard {
   page: PageInfo;
   root: RootInfo;
   selector: string;
+  variant?: string;
+  nestedFrames?: NestedInfo[];
 }
 interface Target extends Artboard {
   nested?: NestedInfo;
@@ -40,6 +46,7 @@ interface Target extends Artboard {
 type Job = ExportPlan["jobs"][number];
 export interface ExportedFile {
   selector: string;
+  variant?: string;
   path: string;
   width: number;
   height: number;
@@ -47,10 +54,25 @@ export interface ExportedFile {
   scale: number;
   status: "rendered" | "cached";
 }
+export type PlannedExport = Omit<ExportedFile, "status"> & {
+  status: "render" | "reuse" | "blocked";
+  error?: string;
+};
+
 export interface ExportReport {
   files: ExportedFile[];
+  plan?: PlannedExport[];
   errors: (Diagnostic & { existingPath?: string })[];
   warnings?: string[];
+}
+
+function targetDeclaration(target: Target) {
+  return (
+    target.nested?.declaration ??
+    target.root.variants?.find(({ id }) => id === target.variant)
+      ?.declaration ??
+    target.root.declaration
+  );
 }
 
 const diagnostic = (
@@ -58,7 +80,7 @@ const diagnostic = (
   error: unknown,
   target?: Target,
 ): Diagnostic => {
-  const declaration = target?.nested?.declaration ?? target?.root.declaration;
+  const declaration = target && targetDeclaration(target);
   return {
     code,
     message: error instanceof Error ? error.message : String(error),
@@ -111,9 +133,10 @@ export function renderUrl(
   page: Pick<PageInfo, "projectId" | "id">,
   frame: Pick<RootInfo, "id">,
   capture = false,
+  variant?: string,
 ) {
   const url = new URL(
-    `/render/${page.projectId}/${page.id}/${frame.id}`,
+    `/render/${page.projectId}/${page.id}/${frame.id}${variant ? `@${variant}` : ""}`,
     origin,
   );
   if (capture) url.searchParams.set("static", "1");
@@ -156,6 +179,7 @@ async function withFrame<T>(
   target: {
     page: Pick<PageInfo, "projectId" | "id">;
     root: Pick<RootInfo, "id" | "width" | "height">;
+    variant?: string;
   },
   scale: number,
   run: (frame: Awaited<ReturnType<typeof readState>>) => Promise<T>,
@@ -170,7 +194,7 @@ async function withFrame<T>(
   try {
     const frame = await readState(
       context,
-      renderUrl(runtime.origin, target.page, target.root, true),
+      renderUrl(runtime.origin, target.page, target.root, true, target.variant),
     );
     if (frame.errors.length) throw new Error(frame.errors.join("\n"));
     const result = await run(frame);
@@ -186,6 +210,7 @@ function artboards(pages: PageInfo[]): Artboard[] {
     page.frames.map((root) => ({
       page,
       root,
+      variant: root.activeVariant,
       selector: `${page.projectId}/${page.id}/${root.id}`,
     })),
   );
@@ -194,13 +219,13 @@ function artboards(pages: PageInfo[]): Artboard[] {
 async function inspect(runtime: Runtime, frames: Artboard[]) {
   return mapConcurrent(frames, runtime.config.concurrency, async (frame) => {
     try {
-      frame.root.nested = await withFrame(
+      const nestedFrames = await withFrame(
         runtime,
         frame,
         1,
         async ({ state }) => state.nested ?? [],
       );
-      return { frame };
+      return { frame: { ...frame, nestedFrames } };
     } catch (error) {
       return { frame, error: diagnostic("RENDER_FAILED", error, frame) };
     }
@@ -213,13 +238,23 @@ export function inspectProject(
 ): Promise<RegistryReport> {
   return withRuntime(project, async (runtime) => {
     const report = await registry(runtime);
-    for (const { frame, error } of await inspect(
-      runtime,
-      artboards(report.projects.flatMap(({ pages }) => pages)),
-    )) {
+    const frames = artboards(report.projects.flatMap(({ pages }) => pages));
+    const inspections = check
+      ? frames.flatMap(
+          (frame) =>
+            frame.root.variants?.map(({ id }) => ({
+              ...frame,
+              variant: id,
+              selector: `${frame.selector}@${id}`,
+            })) ?? [frame],
+        )
+      : frames;
+    for (const { frame, error } of await inspect(runtime, inspections)) {
       if (error) report.errors.push(error);
+      if (frame.variant === frame.root.activeVariant)
+        frame.root.nested = frame.nestedFrames;
       if (!check) continue;
-      for (const nested of frame.root.nested ?? []) {
+      for (const nested of frame.nestedFrames ?? []) {
         if (nested.exportError) {
           report.errors.push(
             diagnostic("NESTED_BOUNDS", nested.exportError, {
@@ -243,18 +278,36 @@ function selectedArtboards(
   const pages = projects.flatMap(({ pages }) => pages);
   const frames = artboards(pages);
   if (options.frame?.length) {
-    const selected = new Set<string>();
+    const bySelector = new Map(frames.map((frame) => [frame.selector, frame]));
+    const selected = new Map<Artboard, Map<string, Artboard>>();
     for (const selector of options.frame) {
-      const root = selector.split("/").slice(0, 3).join("/");
-      if (frames.some((frame) => frame.selector === root)) selected.add(root);
-      else
+      const { project, page, frame, variant } = splitFrameSelector(selector);
+      const base = bySelector.get(`${project}/${page}/${frame}`);
+      if (
+        !base ||
+        (variant && !base.root.variants?.some(({ id }) => id === variant))
+      ) {
         errors.push({
-          code: "UNKNOWN_FRAME",
+          code: base ? "UNKNOWN_VARIANT" : "UNKNOWN_FRAME",
           selector,
-          message: `Unknown frame: ${selector}`,
+          message: base
+            ? `Unknown variant: ${selector}`
+            : `Unknown frame: ${selector}`,
         });
+        continue;
+      }
+      const key = variant ? `${base.selector}@${variant}` : base.selector;
+      const artboards = selected.get(base) ?? new Map<string, Artboard>();
+      artboards.set(key, {
+        ...base,
+        selector: key,
+        variant: variant ?? base.variant,
+      });
+      selected.set(base, artboards);
     }
-    return frames.filter(({ selector }) => selected.has(selector));
+    return frames.flatMap((frame) => [
+      ...(selected.get(frame)?.values() ?? []),
+    ]);
   }
   if (options.project) {
     if (!projects.some(({ id }) => id === options.project)) {
@@ -289,7 +342,7 @@ function selectTargets(
   if (!options.frame?.length) {
     return [
       frame,
-      ...(frame.root.nested ?? [])
+      ...(frame.nestedFrames ?? [])
         .filter((nested) => nested.exports?.length)
         .map(target),
     ];
@@ -303,7 +356,7 @@ function selectTargets(
     .flatMap((selector) => {
       if (selector === frame.selector) return [frame];
       const id = selector.split("/")[3];
-      const nested = frame.root.nested?.find((entry) => entry.id === id);
+      const nested = frame.nestedFrames?.find((entry) => entry.id === id);
       if (nested) return [target(nested)];
       errors.push(
         diagnostic("UNKNOWN_FRAME", `Unknown frame: ${selector}`, {
@@ -320,6 +373,7 @@ function planJobs(
   options: ExportOptions,
   config: Runtime["config"],
   errors: Diagnostic[],
+  blocked?: PlannedExport[],
 ) {
   const override = resolvePreset(options, config.export);
   const jobs = new Map<string, Job[]>();
@@ -331,20 +385,29 @@ function planJobs(
       : configured?.length
         ? configured
         : [config.export]) {
-      if (nested?.exportError) {
-        errors.push(diagnostic("NESTED_BOUNDS", nested.exportError, target));
-        continue;
-      }
-      const path = exportFilename(config, selector, preset).toLowerCase();
-      const declaration = nested?.declaration ?? root.declaration;
+      const name = exportFilename(config, selector, preset);
+      const path = name.toLowerCase();
+      const declaration = targetDeclaration(target);
       const job = {
         selector,
+        variant: target.variant,
         source: declaration?.file ?? page.source,
         declaration,
         width: root.width,
         height: root.height,
+        bounds: nested && {
+          x: nested.x,
+          y: nested.y,
+          width: nested.width,
+          height: nested.height,
+        },
         preset,
       };
+      if (nested?.exportError) {
+        errors.push(diagnostic("NESTED_BOUNDS", nested.exportError, target));
+        blocked?.push(planEntry(job, name, "blocked", nested.exportError));
+        continue;
+      }
       const matching = jobs.get(path);
       if (matching) matching.push(job);
       else jobs.set(path, [job]);
@@ -352,14 +415,95 @@ function planJobs(
   }
   return [...jobs.values()].flatMap(([job, ...duplicates]) => {
     if (!duplicates.length) return [job];
+    const message = `Multiple exports resolve to ${exportFilename(config, job.selector, job.preset)}`;
     errors.push({
       code: "OUTPUT_COLLISION",
-      message: `Multiple exports resolve to ${exportFilename(config, job.selector, job.preset)}`,
+      message,
       selector: job.selector,
       source: job.source,
       declaration: job.declaration,
     });
+    for (const conflict of [job, ...duplicates])
+      blocked?.push(
+        planEntry(
+          conflict,
+          exportFilename(config, conflict.selector, conflict.preset),
+          "blocked",
+          message,
+        ),
+      );
     return [];
+  });
+}
+
+function cropDimensions(
+  { width, height }: { width: number; height: number },
+  scale: number,
+  bounds?: Job["bounds"],
+) {
+  const left = bounds ? Math.max(0, Math.floor(bounds.x * scale)) : 0;
+  const top = bounds ? Math.max(0, Math.floor(bounds.y * scale)) : 0;
+  const right = bounds
+    ? Math.min(width, Math.ceil((bounds.x + bounds.width) * scale))
+    : width;
+  const bottom = bounds
+    ? Math.min(height, Math.ceil((bounds.y + bounds.height) * scale))
+    : height;
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+function planEntry(
+  job: Job,
+  path: string,
+  status: PlannedExport["status"],
+  error?: string,
+  bounds = job.bounds,
+): PlannedExport {
+  const { selector, variant, preset } = job;
+  const { scale, format } = preset;
+  const { width, height } = cropDimensions(
+    {
+      width: Math.round(job.width * scale),
+      height: Math.round(job.height * scale),
+    },
+    scale,
+    bounds,
+  );
+  return {
+    selector,
+    variant,
+    path,
+    width: Math.max(width, 0),
+    height: Math.max(height, 0),
+    scale,
+    format,
+    status,
+    error,
+  };
+}
+
+async function withJob<T>(
+  runtime: Runtime,
+  job: Job,
+  run: (
+    frame: Awaited<ReturnType<typeof readState>>,
+    bounds?: NestedInfo,
+  ) => Promise<T>,
+) {
+  const { project, page, frame, nested } = splitFrameSelector(job.selector);
+  const target = {
+    variant: job.variant,
+    page: { projectId: project, id: page },
+    root: { id: frame, width: job.width, height: job.height },
+  };
+  return withFrame(runtime, target, job.preset.scale, async (render) => {
+    const bounds = nested
+      ? render.state.nested?.find(({ id }) => id === nested)
+      : undefined;
+    if (nested && !bounds)
+      throw new Error("Nested frame disappeared at capture scale.");
+    if (bounds?.exportError) throw new Error(bounds.exportError);
+    return run(render, bounds);
   });
 }
 
@@ -370,18 +514,7 @@ async function capture(runtime: Runtime, job: Job) {
     quality = 95,
     transparent = format !== "jpeg",
   } = job.preset;
-  const [projectId, pageId, rootId, nestedId] = job.selector.split("/");
-  const target = {
-    page: { projectId, id: pageId },
-    root: { id: rootId, width: job.width, height: job.height },
-  };
-  return withFrame(runtime, target, scale, async ({ page, state }) => {
-    const bounds = nestedId
-      ? state.nested?.find(({ id }) => id === nestedId)
-      : undefined;
-    if (nestedId && !bounds)
-      throw new Error("Nested frame disappeared at capture scale.");
-    if (bounds?.exportError) throw new Error(bounds.exportError);
+  return withJob(runtime, job, async ({ page }, bounds) => {
     const png = await page.screenshot({
       omitBackground: transparent,
       animations: "disabled",
@@ -389,23 +522,8 @@ async function capture(runtime: Runtime, job: Job) {
     });
     const pipeline = sharp(png);
     const metadata = await pipeline.metadata();
-    const width = metadata.width;
-    const height = metadata.height;
-    const left = bounds ? Math.max(0, Math.floor(bounds.x * scale)) : 0;
-    const top = bounds ? Math.max(0, Math.floor(bounds.y * scale)) : 0;
-    const right = bounds
-      ? Math.min(width, Math.ceil((bounds.x + bounds.width) * scale))
-      : width;
-    const bottom = bounds
-      ? Math.min(height, Math.ceil((bounds.y + bounds.height) * scale))
-      : height;
-    if (bounds)
-      pipeline.extract({
-        left,
-        top,
-        width: right - left,
-        height: bottom - top,
-      });
+    const crop = cropDimensions(metadata, scale, bounds);
+    if (bounds) pipeline.extract(crop);
     if (!transparent) pipeline.flatten({ background: "#ffffff" });
     if (format === "webp") pipeline.webp({ quality });
     if (format === "jpeg") pipeline.jpeg({ quality });
@@ -413,7 +531,7 @@ async function capture(runtime: Runtime, job: Job) {
       format === "png" && !bounds && transparent
         ? png
         : await pipeline.toBuffer();
-    return { buffer, width: right - left, height: bottom - top };
+    return { buffer, width: crop.width, height: crop.height };
   });
 }
 
@@ -440,11 +558,16 @@ export async function exportProject(
     override && presetKey(override),
   ]);
   const saved = manifest.plans[key];
-  const report: ExportReport = { files: [], errors: [] };
+  const report: ExportReport = {
+    files: [],
+    errors: [],
+    ...(options.dryRun ? { plan: [] } : {}),
+  };
   const force = options.force || options.overwrite;
 
   async function runJobs(jobs: Job[], runtime?: Runtime, savePlan = false) {
     const successful = new Map<string, ExportedFile>();
+    const preview = report.plan && new Map<Job, PlannedExport>();
     const pending: {
       job: Job;
       name: string;
@@ -457,7 +580,7 @@ export async function exportProject(
       const name = exportFilename(settings, selector, preset);
       try {
         checkArea(job, preset.scale);
-        const absolute = await outputPath(root, name, true);
+        const absolute = await outputPath(root, name, true, false);
         const cached = manifest.files[name];
         const tracked =
           cached?.selector === selector && cached.path === name
@@ -469,11 +592,18 @@ export async function exportProject(
           !force &&
           inputs &&
           tracked?.inputs === inputs &&
+          tracked.variant === job.variant &&
           presetKey(tracked.preset) === presetKey(preset) &&
           (await fileHash(absolute).catch(() => undefined)) === tracked.image
         ) {
+          preview?.set(job, {
+            ...planEntry(job, name, "reuse"),
+            width: tracked.width,
+            height: tracked.height,
+          });
           successful.set(name, {
             selector,
+            variant: job.variant,
             path: name,
             width: tracked.width,
             height: tracked.height,
@@ -484,17 +614,71 @@ export async function exportProject(
           continue;
         }
         const replace = Boolean(force || tracked || legacy);
-        if (!replace) await outputPath(root, name);
+        if (!replace) await outputPath(root, name, false, false);
         pending.push({ job, name, absolute, replace, legacy: Boolean(legacy) });
       } catch (error) {
+        const issue = diagnostic("OUTPUT_PREFLIGHT", error);
+        preview?.set(job, planEntry(job, name, "blocked", issue.message));
         report.errors.push({
-          ...diagnostic("OUTPUT_PREFLIGHT", error),
+          ...issue,
           selector,
           source,
           declaration,
           ...(error instanceof OutputExistsError ? { existingPath: name } : {}),
         });
       }
+    }
+
+    if (preview && report.plan) {
+      const scaledNested = pending.filter(
+        ({ job }) => job.bounds && job.preset.scale !== 1,
+      );
+      for (const { job, name } of pending)
+        preview.set(job, planEntry(job, name, "render"));
+      if (scaledNested.length) {
+        const measure = async (runtime: Runtime) =>
+          mapConcurrent(
+            scaledNested,
+            settings.concurrency,
+            async ({ job, name }) => {
+              try {
+                const bounds = await withJob(
+                  runtime,
+                  job,
+                  async (_render, bounds) => bounds,
+                );
+                preview.set(
+                  job,
+                  planEntry(job, name, "render", undefined, bounds),
+                );
+              } catch (error) {
+                const issue = diagnostic("CAPTURE_FAILED", error);
+                preview.set(
+                  job,
+                  planEntry(job, name, "blocked", issue.message),
+                );
+                return {
+                  ...issue,
+                  selector: job.selector,
+                  source: job.source,
+                  declaration: job.declaration,
+                };
+              }
+            },
+          );
+        const errors = runtime
+          ? await measure(runtime)
+          : await withRuntime(
+              project,
+              measure,
+              existing,
+              settings,
+              handleSIGINT,
+            );
+        report.errors.push(...errors.filter((error) => error !== undefined));
+      }
+      report.plan.push(...jobs.map((job) => preview.get(job)!));
+      return report;
     }
 
     const records: ExportRecord[] = [];
@@ -512,6 +696,7 @@ export async function exportProject(
             await writeOutput(absolute, buffer, replace);
             const record: ExportRecord = {
               selector: job.selector,
+              variant: job.variant,
               path: name,
               width,
               height,
@@ -541,10 +726,11 @@ export async function exportProject(
         if (!record) continue;
         records.push(record);
         if (sidecar) migrated.push(sidecar);
-        const { path, selector, width, height, preset } = record;
+        const { path, selector, variant, width, height, preset } = record;
         successful.set(path, {
           path,
           selector,
+          variant,
           width,
           height,
           format: preset.format,
@@ -612,7 +798,13 @@ export async function exportProject(
             "No artboards found. Add a <Frame> inside a <Page> in the DesignKit entry.",
         });
       }
-      const jobs = planJobs(targets, options, settings, report.errors);
+      const jobs = planJobs(
+        targets,
+        options,
+        settings,
+        report.errors,
+        report.plan,
+      );
       return runJobs(
         jobs,
         runtime,

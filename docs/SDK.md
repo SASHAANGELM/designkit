@@ -65,6 +65,38 @@ Use normal React components and hooks inside an artboard. Import CSS from the de
 
 Project IDs are unique in the root. Page IDs are unique in their project. Artboard IDs are unique in a page. Nested frame IDs are unique across the containing artboard, including across multiple levels of JSX nesting. IDs match `[a-zA-Z0-9][a-zA-Z0-9_-]*`. Display names can contain Unicode and change independently of IDs. Select an artboard with `project/page/frame` or an identified nested frame with `project/page/frame/nested`. An anonymous frame acts as a layout container.
 
+## Author frame history
+
+Use a stable literal ID for every artboard and variant. A top-level frame accepts direct `<Variant>` children. Fragments and arrays can group those declarations.
+
+```tsx
+import { Frame, Variant } from "@sashaangelm/designkit";
+
+<Frame
+  id="launch"
+  name="Launch post"
+  width={1080}
+  height={1080}
+  activeVariant="v-f3b1"
+>
+  <Variant id="v-a19c" name="Original">
+    <LaunchOriginal />
+  </Variant>
+  <Variant id="v-f3b1" name="High contrast" parent="v-a19c">
+    <LaunchHighContrast />
+  </Variant>
+  <Variant id="v-c7e4" name="Minimal" parent="v-a19c">
+    <LaunchMinimal />
+  </Variant>
+</Frame>;
+```
+
+Start a new artboard with an original variant. A frame with one variant can omit `activeVariant`. When revising a frame with ordinary children, wrap the existing artwork in the original variant and add a child. A history requires unique variant IDs, one root, valid parents, and an active ID when there are multiple variants. Add a child of the targeted variant for a revision and siblings for alternatives. The artboard dimensions apply to every variant. Named nested frames belong to the artwork of their enclosing variant.
+
+An unqualified selector such as `field-notes/social/launch` or `field-notes/social/launch/badge` resolves against the active variant. Add `@variant-id` to the artboard segment for an exact selection, for example `field-notes/social/launch@v-a19c/badge`. `list --json` includes `activeVariant`, variant IDs, names, parents, and declarations where available. Its nested-frame list describes the active artwork. `check` renders and validates every variant. Graph discovery, Studio search, and the history layout read the JSX declarations without mounting all artwork.
+
+Keep shared components, CSS, and assets stable or isolate changes to preserve older appearances. To delete a variant when requested, reparent or remove its descendants and choose another active variant if needed. Studio keeps conversations that were attached to a removed variant available for manual reattachment.
+
 ## Configure a project
 
 Optionally add `designkit.config.ts` with a default-exported object. All paths are relative to the project root. Restart Studio after changing this file.
@@ -109,16 +141,17 @@ designkit export --project field-notes
 designkit export --page field-notes/social
 designkit export --frame field-notes/social/launch --frame field-notes/social/launch/badge --json
 designkit export --frame field-notes/social/launch --format webp --scale 2 --quality 90
+designkit export --dry-run --frame field-notes/social/launch --json
 ```
 
 - `create-designkit [directory] [--yes | --skip-setup] [--include-samples]` creates a starter project in an absent or empty directory. Interactive runs ask for any choices you leave open. Recommended setup installs npm dependencies and Chromium, initializes Git, and commits if an identity is configured. Pass initializer flags after `--` with `npm create`.
 - `designkit init` adds missing starter files to the current directory and lists the files it kept. A project's existing package manifest and scripts are kept as-is. Install the Designkit tarball in that project if needed, then use its local executable for setup and export.
 - `setup` downloads the Chromium headless shell pinned by the installed Playwright version. Installation can use a cached or mirrored download. Linux may require system libraries for Chromium. [Playwright browser setup](https://playwright.dev/docs/browsers)
 - `doctor` reports the local Node version, platform, architecture, and whether pinned Chromium launches.
-- `list` reports projects, pages, the entry file, artboards, and named nested frames. `check` additionally validates nested export bounds. Both launch headless Chromium to inspect rendered layouts and report definition and render errors.
+- `list` reports projects, pages, the entry file, artboards, and named nested frames. `check` additionally validates nested export bounds and renders every authored variant. Both launch headless Chromium to inspect rendered layouts and report definition and render errors.
 - `threads list` reads saved threads, pin coordinates, and replies without launching Chromium. Both open and resolved threads are included. `threads reply` reads up to 1,000 characters from a UTF-8 file and appends a reply labeled **Agent**. It preserves the thread's status.
 - `studio` starts a loopback server and opens the default browser. `--no-open` prints the URL for manual navigation.
-- `export` supports a workspace-wide batch, a project, a page, or repeatable `--frame` selectors. With no selector, it runs the same batch as `--all`. Project, page, and batch exports include artboards and any nested frames with export presets.
+- `export` supports a workspace-wide batch, a project, a page, or repeatable `--frame` selectors. With no selector, it runs the same batch as `--all`. Project, page, and batch exports include active artboards and any nested frames with export presets in their active artwork.
 
 To export just two frames, repeat `--frame` with each selector.
 
@@ -128,7 +161,7 @@ npx designkit export --frame field-notes/social/launch --frame studio/announceme
 
 In Studio, click a frame label, artwork, or Frames entry to select it and fit it on the canvas. Double-click the artwork or its Frames entry to open Frame view. Hold Shift, Ctrl, or Command while clicking to add or remove it. **Export selected** and **Copy CLI command** in the inspector use that selection. The Page opens with its frames centered at 100% if they fit in the available canvas. Larger layouts fit from the top-left. Use **Copy frame selector** in the inspector to copy the full selector for the selected frame. Click the zoom percentage to choose a preset such as **100%** or fit the selection.
 
-One-shot JSON report commands write one object with `version: 2` to stdout. List/check reports contain `projects`, with `pages` and `frames` nested below them. JSX frames include a `declaration` with a project-relative `file`, `line`, and `column` when available. The page-level `source` still identifies the workspace entry. Export reports contain `files` with selector, path, dimensions, format, and scale. Diagnostics go in `errors`, with a code and message plus a selector and declaration or source path when available. The exit status is 0 for success, 1 for validation, render, or runtime failures, and 2 for invalid CLI usage. In a partial export, successful images remain on disk and the exit status is 1.
+One-shot JSON report commands write one object with `version: 2` to stdout. List/check reports contain `projects`, with `pages` and `frames` nested below them. JSX frames include a `declaration` with a project-relative `file`, `line`, and `column` when available. The page-level `source` still identifies the workspace entry. Export reports contain `files` with selector, resolved variant when present, path, dimensions, format, and scale. Diagnostics go in `errors`, with a code and message plus a selector and declaration or source path when available. The exit status is 0 for success, 1 for validation, render, or runtime failures, and 2 for invalid CLI usage. In a partial export, successful images remain on disk and the exit status is 1.
 
 ## Export presets and output
 
@@ -141,7 +174,15 @@ An artboard or named nested frame can define its own `exports` array. In the abs
 | Quality      | Whole number from 1 to 100 for JPEG and WebP, default 95.                                      |
 | Transparency | PNG and WebP preserve alpha by default. JPEG and `--no-transparent` composite against white.   |
 
-Example filenames in a new starter are `output/field-notes/social/launch.png`, `output/field-notes/social/launch@2x.png`, and `output/field-notes/social/launch/badge.png`. JPEG uses the `.jpeg` extension. Filename collisions are detected before capture. A batch can write one file per valid, unique planned output. Files are written atomically. The JSON report labels each successful output with `status: "rendered"` or `status: "cached"`. A cached output succeeds and keeps its existing bytes and modification time. When recorded inputs, preset, and image checksum match, Designkit reuses the image. Missing or stale tracked outputs are rendered. Use `--force` to replace an existing untracked image. Other output paths are left alone.
+Example filenames in a new starter are `output/field-notes/social/launch.png`, `output/field-notes/social/launch@2x.png`, and `output/field-notes/social/launch/badge.png`. Exact variants use a separate directory such as `output/field-notes/social/launch@v-a19c/`, with `@frame.png` for the artboard and `badge.png` for a nested frame. This preserves the existing active destinations and keeps variant IDs such as `2x` distinct from scale suffixes. JPEG uses the `.jpeg` extension. Filename collisions are detected before capture. A batch can write one file per valid, unique planned output. Files are written atomically. The JSON report labels each successful output with `status: "rendered"` or `status: "cached"`. A cached output succeeds and keeps its existing bytes and modification time. When recorded inputs, preset, and image checksum match, Designkit reuses the image. Missing or stale tracked outputs are rendered. Use `--force` to replace an existing untracked image. Other output paths are left alone.
+
+### Preview an export
+
+```sh
+npx designkit export --dry-run --frame field-notes/social/launch@v-a19c --json
+```
+
+The JSON report includes a `plan` array with the selector, resolved `variant` when present, destination `path`, pixel dimensions, format, scale, and status. The statuses are `render`, `reuse`, and `blocked`. Errors identify invalid selectors, collisions, unsupported nested bounds, and existing untracked destinations. Preflight uses the same selection, naming, path, and cache checks as export. It may start Chromium for discovery and measurement. It writes no output directories, images, or workspace cache entries. Blocked exports produce a nonzero exit status. `--dry-run` and `--watch` are mutually exclusive.
 
 ### Check export freshness
 
@@ -175,9 +216,15 @@ Nested exports crop the artboard screenshot in place. CSS, backgrounds, overlays
 
 ## Studio
 
-Select a project and page, then an artboard or nested frame. Drag the canvas to pan. Use the zoom buttons, trackpad pinch, or the keyboard. With the canvas focused, arrow keys pan, plus and minus zoom, and zero fits the selection. The inspector shows the selected frame's dimensions, selector, and presets. For JSX frame declarations with source metadata, it also shows the project-relative file, line, and column. In the **Source** row, use **Open in editor** to jump to that location in VS Code or **Copy source location** for another editor. Choose **Open frame** beside the selected frame name to enter focused view. Export the selected frame with its presets or use the format and scale controls. Saving imported components or changing the entry refreshes the preview and the list. Source edits happen in your editor.
+Select a project and page, then an artboard or nested frame. Drag the canvas to pan. Use the zoom buttons, trackpad pinch, or the keyboard. With the Page canvas focused, use arrows to select the nearest artboard in that direction, and Enter to open it. Arrows pan when the canvas has no selection. Shift + arrows pan with a selection. Plus and minus zoom, and zero fits the selection. The inspector shows the selected frame's dimensions, selector, and presets. For JSX frame declarations with source metadata, it also shows the project-relative file, line, and column. In the **Source** row, use **Open in editor** to jump to that location in VS Code or **Copy source location** for another editor. Choose **Open frame** beside the selected frame name to enter focused view. Export the selected frame with its presets or use the format and scale controls. Saving imported components or changing the entry refreshes the preview and the list. Source edits happen in your editor.
 
-Use the **Frames** and **Threads** headings in the left sidebar to expand or collapse each section. In focused view, **Frames** lists the artboard's nested frames when available, and **Threads** lists threads anchored to the frame, including pins inside the visible crop. Collapsing **Threads** hides all canvas pins and closes the popup. If the popup contains unsaved text, save or clear it before collapsing. Collapsing **Open** or **Resolved** hides that group's pins. **Resolved** starts collapsed. Choose the **Create thread** or **Place pin** icon beside **Threads**, then click an artboard, an identified nested frame with supported bounds, or empty space in Page view. Frame pins use frame-relative CSS pixels. Page pins use unscaled canvas coordinates. Drag a pin to move it or choose **Move pin** under **Thread actions** to place it again. Threads whose original page or frame is unavailable can be reattached from the sidebar.
+The Frames sidebar uses Up and Down to select visible rows, Left and Right to collapse or expand children, and Enter to open the row. In Threads, Up and Down highlight visible rows and their pins. Arrow keys on a canvas pin move focus spatially. Enter opens the conversation, and closing it returns focus to the opening row or pin if it is available.
+
+Page previews show the active artwork and a variant count. Open an artboard to see its history. Use arrow keys to move between cards and Enter to inspect a variant. **Copy variant link** and the individual cards provide direct links. **Compare variants** opens a side-by-side view, starting with the selected variant and its parent when available. Choose either side from its variant picker. Use **Back to history** or Escape from the inspection canvas to return to the selected card. Change `activeVariant` in the editor to update the Page preview and default export.
+
+Open **Search workspace** from the header or press Ctrl/Command + K. Search frame names and selectors or variant names and IDs across all projects and pages. Use Up, Down, and Enter to open the active artwork of a frame or the exact artwork of a variant.
+
+Use the **Frames** and **Threads** headings in the left sidebar to expand or collapse each section. In focused view, **Frames** lists the artboard's nested frames when available, and **Threads** lists threads anchored to the frame, including pins inside the visible crop. Collapsing **Threads** hides all canvas pins and closes the popup. If the popup contains unsaved text, save or clear it before collapsing. Collapsing **Open** or **Resolved** hides that group's pins. **Resolved** starts collapsed. Choose the **Create thread** or **Place pin** icon beside **Threads**, then click an artboard, an identified nested frame with supported bounds, or empty space in Page view. New pins on an artboard with history store the exact variant selector, including the nested frame ID where applicable. Frame pins use frame-relative CSS pixels. Page pins use unscaled canvas coordinates. Drag a pin to move it or choose **Move pin** under **Thread actions** to place it again. Existing page and frame pins retain their original selectors. Open a thread attached to an inactive variant to inspect its artwork. If a variant is removed, find the conversation under **Unattached**, choose a replacement, and place its pin again. Copied briefs and local agent handoffs include the selector, coordinates, source declaration when available, and an exact export command for pinned variants.
 
 Select a sidebar thread or pin to open the conversation and fit its frame. Page pins pan into view at the current zoom. Click outside the popup or press Escape to close it. Click the page name in the header to restore the default page position and zoom. Choose **Reply** to add a **User** comment. CLI replies are labeled **Agent**. Open a comment's actions to edit or delete it. Deleting the last comment leaves an empty thread that can receive new replies. Use **Resolve thread** or **Reopen thread** under **Thread actions** to change the thread's status. The sidebar refreshes from disk every two seconds and preserves an in-progress reply.
 

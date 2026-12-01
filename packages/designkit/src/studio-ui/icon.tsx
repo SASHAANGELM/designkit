@@ -17,9 +17,18 @@ type IconName =
   | "more"
   | "select"
   | "openFrame"
-  | "editor";
+  | "editor"
+  | "search"
+  | "history";
 
 const icons: Record<IconName, ReactNode> = {
+  search: (
+    <>
+      <circle cx="8.5" cy="8.5" r="5.5" />
+      <path d="m13 13 4 4" />
+    </>
+  ),
+  history: <path d="M3 10a7 7 0 1 0 2-5L3 7m0-4v4h4m3-1v4l3 2" />,
   frame: (
     <>
       <path d="M6 3 4 17M12 3l-2 14M3 8h13M2 12h13" />

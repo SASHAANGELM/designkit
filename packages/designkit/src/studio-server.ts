@@ -330,7 +330,9 @@ export async function startStudio(
               }
               if (depth !== undefined && selector) {
                 for (
-                  let level = selector.split("/").length - 1;
+                  let level =
+                    exported.replace(config.output + "/", "").split("/")
+                      .length - 1;
                   level > depth;
                   level--
                 )

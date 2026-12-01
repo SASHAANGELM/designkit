@@ -2,6 +2,8 @@ import { jsxDEV as reactJsxDEV } from "react/jsx-dev-runtime";
 import { workspaceRoot } from "virtual:designkit-registry";
 import { Frame } from "./primitives.js";
 
+import { Variant } from "./variants.js";
+
 export { Fragment } from "react/jsx-dev-runtime";
 
 export const jsxDEV: typeof reactJsxDEV = (
@@ -13,7 +15,7 @@ export const jsxDEV: typeof reactJsxDEV = (
   self,
 ) => {
   if (
-    type === Frame &&
+    (type === Frame || type === Variant) &&
     source?.fileName &&
     source.lineNumber &&
     source.columnNumber

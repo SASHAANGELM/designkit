@@ -418,7 +418,7 @@ test("lays out the Studio workspace and exports from the header", async () => {
       ).toBe(0);
       await frameList
         .getByRole("button", { name: "Banner", exact: true })
-        .press("Enter");
+        .click();
       await inspector.getByRole("heading", { name: "Banner" }).waitFor();
       expect(await active.getAttribute("data-artboard")).toBe("banner");
 
@@ -1961,3 +1961,445 @@ test("syncs comments from disk, reattaches an orphan, and launches the selected 
     }
   }, true);
 }, 30_000);
+
+test("navigates artboards spatially and sidebar rows in display order", async () => {
+  await withStudio(async ({ project, origin }) => {
+    await writeFile(
+      join(project, "src/designkit.root.tsx"),
+      `
+      import { Root, Project, Page, Frame } from "@sashaangelm/designkit";
+      export default function Design() {
+        return <Root><Project id="test" name="Test"><Page id="keys" name="Keys">
+          <Frame id="start" name="Start" width={200} height={200} x={0} y={0}>
+            <Frame id="detail" name="Detail" width={40} height={40} />
+          </Frame>
+          <Frame id="below" name="Below" width={100} height={100} x={0} y={400} />
+          <Frame id="right" name="Right" width={120} height={100} x={375} y={20} />
+        </Page></Project></Root>;
+      }
+    `,
+    );
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({ reducedMotion: "reduce" });
+      await page.goto(origin + "/?view=page&frame=test/keys");
+      const rows = page.locator("#dk-frame-list");
+      await rows.getByRole("button", { name: "Detail" }).waitFor();
+      await page
+        .locator('[data-artboard="start"] [data-artboard-label]')
+        .click();
+      await page.keyboard.press("ArrowRight");
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("frame"))
+        .toBe("test/keys/right");
+      await page.keyboard.press("ArrowRight");
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "test/keys/right",
+      );
+      const start = rows.getByRole("button", { name: "Start" });
+      await start.click();
+      await page.keyboard.press("ArrowLeft");
+      expect(
+        await rows.getByRole("button", { name: "Detail" }).isVisible(),
+      ).toBe(false);
+      await page.keyboard.press("ArrowDown");
+      expect(
+        await rows
+          .getByRole("button", { name: "Below" })
+          .evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("frame"))
+        .toBe("test/keys/start/detail");
+      expect(new URL(page.url()).searchParams.get("view")).toBe("frame");
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+test("browses variant branches, compares artwork and finds historical variants across the workspace", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const path = join(project, "src/designkit.root.tsx");
+    const source = (active: string, original = true) => `
+      import { Root, Project, Page, Frame, Variant } from "@sashaangelm/designkit";
+      export default function Design() {
+        return <Root>
+          <Project id="design" name="Design">
+            <Page id="identity" name="Identity">
+              <Frame id="mark" name="Studio logo" width={760} height={240} activeVariant="${active}">
+                ${original ? '<Variant id="original" name="Original"><Frame id="detail" name="Detail" width={760} height={240} background="red" /></Variant>' : ""}
+                <Variant id="contrast" name="High contrast" ${original ? 'parent="original"' : ""}><div style={{ color: "blue" }}>Contrast artwork</div></Variant>
+                <Variant id="minimal" name="Minimal" parent="${original ? "original" : "contrast"}"><div>Minimal artwork</div></Variant>
+              </Frame>
+            </Page>
+            <Page id="social" name="Social">
+              <Frame id="logo" name="Social logo" width={100} height={100} />
+            </Page>
+          </Project>
+          <Project id="brand" name="Brand">
+            <Page id="launch" name="Launch">
+              <Frame id="logo" name="Launch logo" width={100} height={100} />
+            </Page>
+          </Project>
+        </Root>;
+      }
+    `;
+    await writeFile(path, source("contrast"));
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        reducedMotion: "reduce",
+        viewport: { width: 1440, height: 900 },
+      });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (text: string) =>
+              sessionStorage.setItem("variantsBrief", text),
+          },
+        });
+      });
+      await page.goto(origin + "/?view=page&frame=design/identity");
+      const artboard = page.locator("[data-artboard='mark']");
+      await artboard.getByText("3 variants", { exact: true }).waitFor();
+      await artboard
+        .frameLocator("iframe")
+        .getByText("Contrast artwork")
+        .waitFor();
+      await artboard.locator("[data-artboard-label]").click();
+      await page.keyboard.press("Enter");
+      const graph = page.getByRole("listbox", {
+        name: "Frame history variants",
+      });
+      const original = graph.getByRole("option", { name: /Original/ });
+      const contrast = graph.getByRole("option", {
+        name: /High contrast.*Active/,
+      });
+      const minimal = graph.getByRole("option", { name: /Minimal/ });
+      expect(await graph.getByRole("option").count()).toBe(3);
+      expect((await original.boundingBox())!.x).toBeLessThan(
+        (await contrast.boundingBox())!.x,
+      );
+      expect((await contrast.boundingBox())!.x).toBeCloseTo(
+        (await minimal.boundingBox())!.x,
+      );
+      expect((await contrast.boundingBox())!.y).toBeLessThan(
+        (await minimal.boundingBox())!.y,
+      );
+      await contrast.focus();
+      await page.keyboard.press("ArrowDown");
+      expect(await minimal.getAttribute("aria-selected")).toBe("true");
+      await page.getByRole("button", { name: "Compare variants" }).click();
+      expect(await page.getByLabel("Variant A").inputValue()).toBe("minimal");
+      expect(await page.getByLabel("Variant B").inputValue()).toBe("original");
+      await page.getByLabel("Variant A").selectOption("contrast");
+      await page.getByLabel("Variant B").selectOption("minimal");
+      expect(
+        await page
+          .locator("[data-canvas-world] iframe")
+          .evaluateAll((items) =>
+            items.map((item) => item.getAttribute("src")),
+          ),
+      ).toEqual([
+        "/render/design/identity/mark@contrast",
+        "/render/design/identity/mark@minimal",
+      ]);
+      await page.setViewportSize({ width: 390, height: 850 });
+      const comparisonControls = await page
+        .getByRole("button", { name: "Fit both", exact: true })
+        .boundingBox();
+      const zoomControls = await page
+        .getByLabel("Canvas controls")
+        .boundingBox();
+      expect(zoomControls!.y).toBeGreaterThan(
+        comparisonControls!.y + comparisonControls!.height,
+      );
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByRole("button", { name: "Back to history" }).click();
+      expect(
+        await minimal.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      await page.keyboard.press("Enter");
+      await artboard
+        .frameLocator("iframe")
+        .getByText("Minimal artwork")
+        .waitFor();
+      await page.keyboard.press("Escape");
+      expect(
+        await minimal.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      const direct = await original.getAttribute("href");
+      expect(new URL(direct!).searchParams.get("frame")).toBe(
+        "design/identity/mark@original",
+      );
+      await page.goto(direct!);
+      await artboard
+        .frameLocator("iframe")
+        .locator("[data-designkit-frame='detail']")
+        .waitFor();
+      await page
+        .getByRole("button", { name: "Create thread", exact: true })
+        .click();
+      await artboard.click();
+      await page
+        .getByRole("textbox", { name: "Opening comment" })
+        .fill("Keep the original mark aligned.");
+      await page.getByRole("button", { name: "Post comment" }).click();
+      const conversation = page.getByRole("region", {
+        name: "Thread 1",
+        exact: true,
+      });
+      await conversation.getByText("Keep the original mark aligned.").waitFor();
+      const [pinned] = (
+        await (
+          await fetch(origin + "/api/threads", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Origin: origin,
+              "x-designkit-token":
+                (await page
+                  .locator("meta[name='designkit-token']")
+                  .getAttribute("content")) ?? "",
+            },
+            body: JSON.stringify({ action: "list" }),
+          })
+        ).json()
+      ).threads;
+      expect(pinned.anchor.selector).toBe(
+        "design/identity/mark@original/detail",
+      );
+      await conversation
+        .getByRole("button", { name: "Thread actions" })
+        .click();
+      await page.getByRole("button", { name: "Copy thread prompt" }).click();
+      const brief = await page.evaluate(() =>
+        sessionStorage.getItem("variantsBrief"),
+      );
+      expect(brief).toContain(
+        "Inspect: npx designkit export --frame design/identity/mark@original/detail",
+      );
+      expect(brief).toContain("Source: src/designkit.root.tsx:");
+      await conversation
+        .getByRole("button", { name: "Close conversation" })
+        .click();
+
+      await writeFile(path, source("minimal"));
+      await page
+        .getByRole("button", { name: "Page: Identity", exact: true })
+        .click();
+      await artboard
+        .frameLocator("iframe")
+        .getByText("Minimal artwork")
+        .waitFor();
+      expect(
+        await page
+          .getByRole("button", { name: "Thread pin 1", exact: true })
+          .count(),
+      ).toBe(0);
+      await page
+        .locator("[data-thread-row]")
+        .getByText("Keep the original mark aligned.")
+        .click();
+      await conversation.waitFor();
+      await page
+        .getByRole("button", { name: "Thread pin 1", exact: true })
+        .waitFor();
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "design/identity/mark@original/detail",
+      );
+
+      await writeFile(path, source("minimal", false));
+      await page
+        .getByRole("button", { name: "Page: Identity", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Unattached 1", exact: true })
+        .waitFor();
+      await page
+        .locator("[data-thread-row]")
+        .getByText("Keep the original mark aligned.")
+        .click();
+      await conversation.getByText(/The pinned variant was removed/).waitFor();
+      await conversation
+        .getByLabel("Reattach to")
+        .selectOption("design/identity/mark@contrast");
+      await conversation
+        .getByRole("button", { name: "Reattach thread" })
+        .click();
+      await artboard
+        .frameLocator("iframe")
+        .getByText("Contrast artwork")
+        .waitFor();
+      await artboard.click();
+      await page
+        .getByRole("button", { name: "Save pin position", exact: true })
+        .click();
+      await expect
+        .poll(() => page.getByRole("button", { name: "Unattached 1" }).count())
+        .toBe(0);
+      await conversation.waitFor();
+      await conversation
+        .getByRole("button", { name: "Close conversation" })
+        .click();
+
+      await page
+        .getByRole("button", { name: "Search workspace", exact: true })
+        .click();
+      const search = page.getByRole("combobox", {
+        name: "Search by frame, selector, variant name or ID",
+      });
+      await search.fill("logo");
+      await page.getByRole("option", { name: /Social logo/ }).waitFor();
+      await page.getByRole("option", { name: /Launch logo/ }).waitFor();
+      await search.fill("launch logo");
+      await search.press("Enter");
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "brand/launch/logo",
+      );
+      await page.keyboard.press("Control+k");
+      await search.fill("design/identity/mark");
+      await search.press("ArrowDown");
+      await search.press("Enter");
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "design/identity/mark@contrast",
+      );
+      await artboard
+        .frameLocator("iframe")
+        .getByText("Contrast artwork")
+        .waitFor();
+      await page
+        .getByRole("button", { name: "Search workspace", exact: true })
+        .click();
+      await search.fill("Studio logo");
+      await search.press("Enter");
+      expect(new URL(page.url()).searchParams.get("mode")).toBe("artwork");
+      await artboard
+        .frameLocator("iframe")
+        .getByText("Minimal artwork")
+        .waitFor();
+      await page.setViewportSize({ width: 390, height: 850 });
+      await page
+        .getByRole("button", { name: "Search workspace", exact: true })
+        .click();
+      await search.fill("Studio logo");
+      const result = page
+        .getByRole("listbox", { name: "Workspace results" })
+        .getByRole("option", {
+          name: /Studio logo.*Identity.*design\/identity\/mark.*Frame/,
+        });
+      const title = await result
+        .getByText("Studio logo", { exact: true })
+        .boundingBox();
+      const selector = await result
+        .getByText("design/identity/mark", { exact: true })
+        .boundingBox();
+      expect(selector!.y).toBeGreaterThan(title!.y + title!.height);
+    } finally {
+      await browser.close();
+    }
+  });
+}, 60_000);
+
+test("uses one keyboard stop per thread list and returns conversation focus", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const entry = join(project, "src/designkit.root.tsx");
+    const source = await readFile(entry, "utf8");
+    await writeFile(
+      entry,
+      source.replace(
+        "<SocialPage />",
+        '<SocialPage /><Page id="editorial" name="Editorial" />',
+      ),
+    );
+    const addThread = (text: string, x: number) =>
+      saveThread(project, {
+        action: "create",
+        text,
+        anchor: { kind: "page", selector: "field-notes/social", x, y: 30 },
+      });
+    const first = await addThread("First pin", 100);
+    const middle = await addThread("Hidden pin", 350);
+    const last = await addThread("Last pin", 600);
+    await saveThread(project, {
+      action: "setStatus",
+      id: middle.id,
+      revision: middle.revision,
+      status: "resolved",
+    });
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({ reducedMotion: "reduce" });
+      await page.goto(origin + "/?view=page&frame=field-notes/social");
+      const firstRow = page.locator(`[data-thread-row="${first.id}"]`);
+      const lastRow = page.locator(`[data-thread-row="${last.id}"]`);
+      const firstPin = page.locator(`#pin-${first.id}`);
+      const lastPin = page.locator(`#pin-${last.id}`);
+      await firstRow.waitFor();
+      await firstRow.focus();
+      await page.keyboard.press("ArrowDown");
+      expect(
+        await lastRow.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      expect(await lastPin.getAttribute("aria-pressed")).toBe("true");
+      expect(
+        await page.locator("[data-thread-row][tabindex='0']").count(),
+      ).toBe(1);
+      expect(
+        await page.locator(".studio-thread-pin[tabindex='0']").count(),
+      ).toBe(1);
+      await page.keyboard.press("Enter");
+      const conversation = page.locator("[data-thread-conversation]");
+      await conversation.waitFor();
+      expect(
+        await conversation.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      const reply = conversation.getByRole("textbox", { name: "Reply" });
+      await reply.fill("Reply draft");
+      await reply.press("ArrowLeft");
+      expect(await reply.inputValue()).toBe("Reply draft");
+      expect(
+        await reply.evaluate(
+          (field: HTMLTextAreaElement) => field.selectionStart,
+        ),
+      ).toBe(10);
+      await page
+        .getByRole("button", { name: "Search workspace" })
+        .press("Enter");
+      expect(await reply.inputValue()).toBe("Reply draft");
+      await reply.fill("");
+      await conversation
+        .getByRole("button", { name: "Close conversation" })
+        .click();
+      expect(
+        await lastRow.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      await firstPin.focus();
+      await page.keyboard.press("ArrowRight");
+      expect(
+        await lastPin.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      await page.keyboard.press("Enter");
+      await conversation.waitFor();
+      await page.keyboard.press("Escape");
+      expect(
+        await lastPin.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      await page.getByRole("button", { name: "Switch page" }).click();
+      await page
+        .getByRole("button", { name: "Social Media", exact: true })
+        .press("ArrowDown");
+      await page.keyboard.press("Enter");
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "field-notes/editorial",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+});

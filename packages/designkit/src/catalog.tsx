@@ -3,7 +3,12 @@ import type { ReactNode } from "react";
 import { namedSchema } from "./definitions.js";
 
 type Runtime = {
-  selection?: { project: string; page: string; frame: string };
+  selection?: {
+    project: string;
+    page: string;
+    frame: string;
+    variant?: string;
+  };
   scope: "entry" | "root" | "project" | "page" | "artwork";
 };
 

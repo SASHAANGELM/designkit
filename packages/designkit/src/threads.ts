@@ -21,6 +21,7 @@ import type {
   ThreadRecord,
   ThreadReply,
 } from "./thread-types.js";
+import { frameSelectorSchema } from "./selection.js";
 import { outputPath, writeOutput } from "./output.js";
 
 const id = z.uuid();
@@ -44,7 +45,7 @@ const anchor = z.discriminatedUnion("kind", [
   z
     .strictObject({
       kind: z.literal("frame"),
-      selector: selector(2, 3),
+      selector: frameSelectorSchema.max(512),
       ...position,
       width: z.number().positive().max(1e9),
       height: z.number().positive().max(1e9),
