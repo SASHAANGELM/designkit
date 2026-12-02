@@ -1,6 +1,26 @@
 # npm release
 
-Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. Both packages release together at 0.3.1. The initializer and generated projects pin the SDK at 0.3.1.
+Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. Both packages release together at the same version. The initializer and generated projects pin that SDK version.
+
+## Prepare the release
+
+Run from the repository root in a POSIX shell, such as macOS, Linux, or Git Bash. Install workspace dependencies with `pnpm install --frozen-lockfile`. Set the SDK, initializer, CLI, and starter dependency to the same release version.
+
+```sh
+pnpm release:prepare
+```
+
+Preparation validates the versions, runs lint, clears both generated `dist` directories, builds, typechecks, provisions Chromium, and runs the tests. After those checks pass, it saves both archives under the current release version. Use that directory for the packed starter smoke test below.
+
+## Publish the release
+
+Confirm hosted CI passed and the copyright attribution in the MIT license is correct. Sign in with `npm login --registry https://registry.npmjs.org/`. After maintainer approval, run the publish command. It finds the prepared archives for the current version automatically.
+
+```sh
+pnpm release:publish
+```
+
+Publication checks the exact version in the current package manifests and skips each package already available on npm. It uploads missing versions from the prepared archives and waits for the SDK to become available before uploading the initializer. Complete any npm two-factor prompts in the terminal. If an accepted upload is still pending when the command times out, check its npm status and rerun the same command. [npm publish-time scanning](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
 
 ## 0.3.1 highlights
 
@@ -16,18 +36,13 @@ Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and
 
 ## Try the packed release
 
-Run this from the repository root with Node.js 22.17 or newer and pnpm 12.14.0. The commands build and install the same tarballs used for publication, then create a starter project in a fresh temporary directory.
+Run this from the repository root with Node.js 22.17 or newer and pnpm 12.14.0. Run `pnpm release:prepare` first to create the archives.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
-packs="$(mktemp -d)"
-sdk_version="$(node -p 'require("./packages/designkit/package.json").version')"
-create_version="$(node -p 'require("./packages/create-designkit/package.json").version')"
-sdk="$packs/sashaangelm-designkit-$sdk_version.tgz"
-initializer="$packs/sashaangelm-create-designkit-$create_version.tgz"
-pnpm --dir packages/designkit pack --pack-destination "$packs"
-pnpm --dir packages/create-designkit pack --pack-destination "$packs"
+version="$(node -p 'require("./packages/designkit/package.json").version')"
+packs="$PWD/dist/releases/$version"
+sdk="$packs/sashaangelm-designkit-$version.tgz"
+initializer="$packs/sashaangelm-create-designkit-$version.tgz"
 npm install --prefix "$packs/tools" "$sdk" "$initializer"
 (cd "$packs/tools" && npm create --offline @sashaangelm/designkit "$packs/my-designs" -- --skip-setup --include-samples)
 cd "$packs/my-designs"
@@ -48,61 +63,9 @@ If the SDK version is already public, run the packed initializer with automatic 
 (cd "$packs/auto-setup" && npm run export -- --frame field-notes/social/launch --scale 2)
 ```
 
-## Publish the SDK and initializer
+## Try the public release
 
-### 1. Verify the release
-
-From the repository root, run the packed release walkthrough above in the same terminal session. Return to the repository root, run the checks below, and confirm that hosted CI passed on Linux, macOS, and Windows. Confirm the copyright attribution in the MIT license.
-
-```sh
-pnpm lint
-pnpm typecheck
-pnpm test
-```
-
-### 2. Sign in to npm
-
-Enable two-factor authentication on your npm account. Sign in to the public registry and check that `whoami` returns `sashaangelm`. [npm two-factor authentication](https://docs.npmjs.com/configuring-two-factor-authentication/)
-
-```sh
-registry=https://registry.npmjs.org/
-npm login --registry "$registry"
-npm whoami --registry "$registry"
-```
-
-Check the registry for both target versions. Before publication, querying either exact version should report that it is unavailable.
-
-```sh
-npm view "@sashaangelm/designkit@$sdk_version" version --registry "$registry" --prefer-online
-npm view "@sashaangelm/create-designkit@$create_version" version --registry "$registry" --prefer-online
-```
-
-### 3. Inspect both archives
-
-```sh
-npm publish --dry-run --access public --registry "$registry" "$sdk"
-npm publish --dry-run --access public --registry "$registry" "$initializer"
-```
-
-### 4. Publish in dependency order
-
-After maintainer approval, publish the SDK first and wait until the registry returns its exact version. Then publish the initializer, which depends on that SDK version. Complete npm's authentication prompt if it appears. [npm publish documentation](https://docs.npmjs.com/cli/v11/commands/npm-publish/)
-
-```sh
-npm publish --access public --registry "$registry" "$sdk"
-npm view "@sashaangelm/designkit@$sdk_version" version --registry "$registry" --prefer-online
-```
-
-The registry scans each upload before making the version available. If the exact version is still unavailable after npm accepts the upload, wait and repeat `npm view`. [npm publish-time scanning](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
-
-Once the SDK version is visible, run:
-
-```sh
-npm publish --access public --registry "$registry" "$initializer"
-npm view "@sashaangelm/create-designkit@$create_version" version --registry "$registry" --prefer-online
-```
-
-### 5. Create a project from the public release
+Set `create_version` to the published version and create a fresh project.
 
 ```sh
 cd "$(mktemp -d)"
