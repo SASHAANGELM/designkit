@@ -235,8 +235,6 @@ export function ThreadsPanel({
   onCancelDraft,
   onSaved,
   viewport,
-  sidebar,
-  inspector,
   screenPoint,
 }: {
   threads: DesignThread[];
@@ -262,8 +260,6 @@ export function ThreadsPanel({
   onCancelDraft: () => void;
   onSaved: (thread: DesignThread) => void;
   viewport: ElementRef;
-  sidebar: ElementRef;
-  inspector: ElementRef;
   screenPoint?: Point;
 }) {
   const [reattachTarget, setReattachTarget] = useState("");
@@ -711,8 +707,6 @@ export function ThreadsPanel({
             key={draft ? "draft" : selected?.id}
             threadId={!draft ? selected?.id : undefined}
             viewport={viewport}
-            sidebar={sidebar}
-            inspector={inspector}
             point={screenPoint}
             title={
               draft
@@ -982,8 +976,6 @@ const composerButtonClass = "min-h-[26px] px-2.5 text-xs";
 function ThreadPopup({
   threadId,
   viewport,
-  sidebar,
-  inspector,
   point,
   title,
   focusComposer,
@@ -995,8 +987,6 @@ function ThreadPopup({
 }: {
   threadId?: string;
   viewport: ElementRef;
-  sidebar: ElementRef;
-  inspector: ElementRef;
   point?: Point;
   title: string;
   focusComposer: boolean;
@@ -1024,26 +1014,10 @@ function ThreadPopup({
     if (!element || !panel) return;
     const update = () => {
       const { clientWidth, clientHeight } = element;
-      let left = 12;
-      let right = clientWidth - 12;
-      let top = clientWidth <= 660 ? 52 : 12;
-      let bottom = clientHeight - (clientWidth <= 660 ? 12 : 52);
-      for (const obstacle of [sidebar.current, inspector.current]) {
-        if (!obstacle) continue;
-        if (obstacle.offsetTop > clientHeight / 2)
-          bottom = Math.min(bottom, obstacle.offsetTop - 8);
-        else if (obstacle === sidebar.current)
-          left = obstacle.offsetLeft + obstacle.offsetWidth + 8;
-        else right = obstacle.offsetLeft - 8;
-      }
-      if (right - left < 275) {
-        left = 12;
-        right = clientWidth - 12;
-      }
-      if (bottom - top < 220) {
-        top = 12;
-        bottom = clientHeight - 12;
-      }
+      const left = 12;
+      const right = clientWidth - 12;
+      const top = 12;
+      const bottom = clientHeight - 12;
       const width = Math.max(1, Math.min(288, right - left));
       let maxHeight = Math.max(1, Math.min(520, bottom - top));
       let height = Math.min(panel.offsetHeight, maxHeight);
@@ -1120,12 +1094,12 @@ function ThreadPopup({
       );
     };
     const observer = new ResizeObserver(update);
-    for (const target of [element, panel, sidebar.current, inspector.current]) {
+    for (const target of [element, panel]) {
       if (target) observer.observe(target);
     }
     update();
     return () => observer.disconnect();
-  }, [viewport, sidebar, inspector, point?.x, point?.y]);
+  }, [viewport, point?.x, point?.y]);
 
   useEffect(() => {
     function handleOutside(event: MouseEvent) {

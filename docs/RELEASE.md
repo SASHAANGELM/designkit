@@ -22,6 +22,12 @@ pnpm release:publish
 
 Publication checks the exact version in the current package manifests and skips each package already available on npm. It uploads missing versions from the prepared archives and waits for the SDK to become available before uploading the initializer. Complete any npm two-factor prompts in the terminal. If an accepted upload is still pending when the command times out, check its npm status and rerun the same command. [npm publish-time scanning](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
 
+## 0.6.0 highlights
+
+- Page view fits all frames in Flow and Grid. Click a frame to zoom in and double-click it to open Frame view.
+- Frame view fits all variants at their native aspect ratios. Selecting a variant zooms to its artwork and opens its inspector on the same canvas. Exact links and side-by-side comparison remain available.
+- Studio docks its sidebars between the header and footer and places zoom and fit controls in the footer. [Studio guide](SDK.md#studio)
+
 ## 0.5.0 highlights
 
 - Declare `relationships` on a page to arrange its frames by navigation links and sibling connections in Studio. Switch between Flow and Grid and jump to related frames from the inspector. [Frame relationships guide](SDK.md#connect-frames-on-a-page)

@@ -270,31 +270,25 @@ test("lays out the Studio workspace and exports from the header", async () => {
         await header.evaluate(
           (node) => getComputedStyle(node).borderBottomWidth,
         ),
-      ).toBe("0px");
+      ).toBe("1px");
       expect(navBox.y).toBeGreaterThanOrEqual(headerBox.y);
       expect(navBox.y + navBox.height).toBeLessThan(workspaceBox.y);
       expect(workspaceBox.x).toBe(0);
-      expect(framesBox.x).toBeGreaterThan(workspaceBox.x);
-      expect(inspectorBox.x + inspectorBox.width).toBeLessThan(
+      const footer = (await page.getByRole("contentinfo").boundingBox())!;
+      expect(framesBox.x).toBe(workspaceBox.x);
+      expect(inspectorBox.x + inspectorBox.width).toBe(
         workspaceBox.x + workspaceBox.width,
       );
       for (const sidebar of [framesBox, inspectorBox]) {
-        expect(sidebar.y).toBeGreaterThan(workspaceBox.y);
-        expect(sidebar.y + sidebar.height).toBeLessThan(
-          workspaceBox.y + workspaceBox.height,
-        );
+        expect(sidebar.y).toBe(workspaceBox.y);
+        expect(sidebar.y + sidebar.height).toBe(footer.y);
       }
-      for (const sidebar of [frameList, inspector]) {
-        const styles = await sidebar.evaluate((node) => {
-          const style = getComputedStyle(node);
-          return {
-            background: style.backgroundColor,
-            blur: style.backdropFilter,
-          };
-        });
-        expect(styles.blur).toMatch(/^blur\(/);
-        expect(styles.background).toMatch(/^rgba\(/);
-      }
+      expect(footer.y + footer.height).toBe(page.viewportSize()!.height);
+      expect(
+        await page
+          .getByLabel("Canvas controls")
+          .evaluate((node) => Boolean(node.closest("footer"))),
+      ).toBe(true);
 
       const launchBox = (await launch.boundingBox())!;
       const bannerBox = (await banner.boundingBox())!;
@@ -387,8 +381,9 @@ test("lays out the Studio workspace and exports from the header", async () => {
           getComputedStyle(node).backgroundPosition.split(" ").map(parseFloat),
         );
       const [x, y] = await background();
-      const blankX = workspaceBox.x + 8;
-      const blankY = workspaceBox.y + 12;
+      const desktopCanvas = (await canvas.boundingBox())!;
+      const blankX = desktopCanvas.x + 8;
+      const blankY = desktopCanvas.y + 12;
       await page.mouse.move(blankX, blankY);
       await page.mouse.down();
       await page.mouse.move(blankX + 43, blankY + 36, { steps: 4 });
@@ -402,7 +397,7 @@ test("lays out the Studio workspace and exports from the header", async () => {
 
       await page.mouse.click(blankX, blankY);
       expect(await active.count()).toBe(0);
-      await inspector.waitFor({ state: "detached" });
+      await inspector.getByText("Select a frame to inspect.").waitFor();
       await frameList.waitFor();
       expect(
         await header
@@ -528,14 +523,12 @@ test("lays out the Studio workspace and exports from the header", async () => {
       const mobileWorkspace = (await workspace.boundingBox())!;
       const mobileFrames = (await frameList.boundingBox())!;
       const mobileInspector = (await inspector.boundingBox())!;
-      expect(mobileFrames.x + mobileFrames.width).toBeLessThan(
-        mobileInspector.x,
-      );
+      expect(mobileFrames.x + mobileFrames.width).toBe(mobileInspector.x);
       for (const sidebar of [mobileFrames, mobileInspector]) {
         expect(sidebar.y).toBeGreaterThan(
           mobileWorkspace.y + mobileWorkspace.height / 2,
         );
-        expect(sidebar.y + sidebar.height).toBeLessThan(
+        expect(sidebar.y + sidebar.height).toBe(
           mobileWorkspace.y + mobileWorkspace.height,
         );
       }
@@ -549,12 +542,9 @@ test("lays out the Studio workspace and exports from the header", async () => {
         })
         .toBeLessThan(Math.min(mobileFrames.y, mobileInspector.y));
       const toolbar = (await page.getByLabel("Canvas controls").boundingBox())!;
-      await expect
-        .poll(
-          async () =>
-            (await active.locator("[data-artboard-label]").boundingBox())?.y,
-        )
-        .toBeGreaterThan(toolbar.y + toolbar.height);
+      expect(toolbar.y).toBeGreaterThan(
+        mobileInspector.y + mobileInspector.height,
+      );
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(390);
@@ -577,7 +567,8 @@ test("lays out the Studio workspace and exports from the header", async () => {
       const zoomTrigger = page.getByLabel("Zoom level");
       await zoomTrigger.click();
       const zoomOptions = page.getByRole("dialog", { name: "Zoom options" });
-      expect((await zoomOptions.boundingBox())!.y).toBeGreaterThan(toolbar.y);
+      const zoomPopup = (await zoomOptions.boundingBox())!;
+      expect(zoomPopup.y + zoomPopup.height).toBeLessThan(toolbar.y);
       await page.keyboard.press("Escape");
       await zoomOptions.waitFor({ state: "hidden" });
       await navigation
@@ -1060,8 +1051,8 @@ test("centers pages that fit, keeps oversized pages top-left, and copies the fra
         const availableLeft = sidebar.x + sidebar.width;
         if (pageId === "wide") {
           expect(frame.width).toBeLessThan(800);
-          expect(frame.x).toBeCloseTo(availableLeft + 26);
-          expect(frame.y).toBeCloseTo(viewport.y + 62);
+          expect(frame.x).toBeCloseTo(availableLeft + 24);
+          expect(frame.y).toBeCloseTo(viewport.y + 34);
         } else {
           const last =
             pageId === "single"
@@ -1074,7 +1065,7 @@ test("centers pages that fit, keeps oversized pages top-left, and copies the fra
             (availableLeft + viewport.x + viewport.width) / 2,
           );
           expect(frame.y + frame.height / 2).toBeCloseTo(
-            viewport.y + viewport.height / 2 + 5,
+            viewport.y + viewport.height / 2 + 2,
           );
         }
       }
@@ -2031,8 +2022,8 @@ test("browses variant branches, compares artwork and finds historical variants a
         return <Root>
           <Project id="design" name="Design">
             <Page id="identity" name="Identity">
-              <Frame id="mark" name="Studio logo" width={760} height={240} activeVariant="${active}">
-                ${original ? '<Variant id="original" name="Original"><Frame id="detail" name="Detail" width={760} height={240} background="red" /></Variant>' : ""}
+              <Frame id="mark" name="Studio logo" width={1080} height={1440} activeVariant="${active}">
+                ${original ? '<Variant id="original" name="Original"><Frame id="detail" name="Detail" width={1080} height={1440} background="red" /></Variant>' : ""}
                 <Variant id="contrast" name="High contrast" ${original ? 'parent="original"' : ""}><div style={{ color: "blue" }}>Contrast artwork</div></Variant>
                 <Variant id="minimal" name="Minimal" parent="${original ? "original" : "contrast"}"><div>Minimal artwork</div></Variant>
               </Frame>
@@ -2065,14 +2056,21 @@ test("browses variant branches, compares artwork and finds historical variants a
         });
       });
       await page.goto(origin + "/?view=page&frame=design/identity");
-      const artboard = page.locator("[data-artboard='mark']");
+      const artboard = page.locator(
+        "[data-artboard='mark']:not([data-artboard-variant])",
+      );
+      const variantArtboard = (id: string) =>
+        page.locator(`[data-artboard-variant="${id}"]`);
+      const inspector = page.getByRole("complementary", { name: "Inspector" });
       await artboard.getByText("3 variants", { exact: true }).waitFor();
       await artboard
         .frameLocator("iframe")
         .getByText("Contrast artwork")
         .waitFor();
-      await artboard.locator("[data-artboard-label]").click();
-      await page.keyboard.press("Enter");
+      await artboard.dblclick();
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "design/identity/mark",
+      );
       const graph = page.getByRole("listbox", {
         name: "Frame history variants",
       });
@@ -2091,9 +2089,35 @@ test("browses variant branches, compares artwork and finds historical variants a
       expect((await contrast.boundingBox())!.y).toBeLessThan(
         (await minimal.boundingBox())!.y,
       );
+      const initial = (await variantArtboard("original").boundingBox())!;
+      expect(initial.width / initial.height).toBeCloseTo(1080 / 1440, 4);
+      await original.click();
+      await inspector
+        .getByRole("heading", { name: "Original", exact: true })
+        .waitFor();
+      expect(await graph.getByRole("option").count()).toBe(3);
+      expect(await original.getAttribute("aria-selected")).toBe("true");
+      const zoomed = (await variantArtboard("original").boundingBox())!;
+      expect(zoomed.width / zoomed.height).toBeCloseTo(1080 / 1440, 4);
+      expect(zoomed.height).toBeGreaterThan(initial.height);
+      const canvas = (await page
+        .getByRole("region", { name: /^Design canvas/ })
+        .boundingBox())!;
+      expect(zoomed.x + zoomed.width / 2).toBeCloseTo(
+        canvas.x + canvas.width / 2,
+        0,
+      );
+      await page
+        .getByRole("button", { name: "Fit variants", exact: true })
+        .click();
+      expect(
+        (await variantArtboard("original").boundingBox())!.height,
+      ).toBeCloseTo(initial.height, 0);
       await contrast.focus();
       await page.keyboard.press("ArrowDown");
-      expect(await minimal.getAttribute("aria-selected")).toBe("true");
+      await expect
+        .poll(() => minimal.getAttribute("aria-selected"))
+        .toBe("true");
       await page.getByRole("button", { name: "Compare variants" }).click();
       expect(await page.getByLabel("Variant A").inputValue()).toBe("minimal");
       expect(await page.getByLabel("Variant B").inputValue()).toBe("original");
@@ -2120,32 +2144,33 @@ test("browses variant branches, compares artwork and finds historical variants a
         comparisonControls!.y + comparisonControls!.height,
       );
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.getByRole("button", { name: "Back to history" }).click();
+      await page.getByRole("button", { name: "Back to variants" }).click();
       expect(
         await minimal.evaluate((node) => node === document.activeElement),
       ).toBe(true);
       await page.keyboard.press("Enter");
-      await artboard
+      await variantArtboard("minimal")
         .frameLocator("iframe")
         .getByText("Minimal artwork")
         .waitFor();
+      expect(await graph.getByRole("option").count()).toBe(3);
       await page.keyboard.press("Escape");
-      expect(
-        await minimal.evaluate((node) => node === document.activeElement),
-      ).toBe(true);
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "design/identity/mark",
+      );
       const direct = await original.getAttribute("href");
       expect(new URL(direct!).searchParams.get("frame")).toBe(
         "design/identity/mark@original",
       );
       await page.goto(direct!);
-      await artboard
+      await variantArtboard("original")
         .frameLocator("iframe")
         .locator("[data-designkit-frame='detail']")
         .waitFor();
       await page
         .getByRole("button", { name: "Create thread", exact: true })
         .click();
-      await artboard.click();
+      await variantArtboard("original").click();
       await page
         .getByRole("textbox", { name: "Opening comment" })
         .fill("Keep the original mark aligned.");
@@ -2232,11 +2257,11 @@ test("browses variant branches, compares artwork and finds historical variants a
       await conversation
         .getByRole("button", { name: "Reattach thread" })
         .click();
-      await artboard
+      await variantArtboard("contrast")
         .frameLocator("iframe")
         .getByText("Contrast artwork")
         .waitFor();
-      await artboard.click();
+      await variantArtboard("contrast").click();
       await page
         .getByRole("button", { name: "Save pin position", exact: true })
         .click();
@@ -2269,7 +2294,7 @@ test("browses variant branches, compares artwork and finds historical variants a
       expect(new URL(page.url()).searchParams.get("frame")).toBe(
         "design/identity/mark@contrast",
       );
-      await artboard
+      await variantArtboard("contrast")
         .frameLocator("iframe")
         .getByText("Contrast artwork")
         .waitFor();
@@ -2278,8 +2303,11 @@ test("browses variant branches, compares artwork and finds historical variants a
         .click();
       await search.fill("Studio logo");
       await search.press("Enter");
-      expect(new URL(page.url()).searchParams.get("mode")).toBe("artwork");
-      await artboard
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "design/identity/mark",
+      );
+      expect(await graph.getByRole("option").count()).toBe(2);
+      await variantArtboard("minimal")
         .frameLocator("iframe")
         .getByText("Minimal artwork")
         .waitFor();
@@ -2539,13 +2567,54 @@ test("opens related frames in Flow and preserves Grid placement, pins, and expor
       expect(await modes.count()).toBe(0);
       expect(await links.count()).toBe(0);
 
+      for (const mode of ["Flow", "Grid"]) {
+        await page.goto(origin + "/?view=page&frame=" + root);
+        await modes.getByRole("button", { name: mode, exact: true }).click();
+        await expect
+          .poll(() =>
+            modes
+              .getByRole("button", { name: mode, exact: true })
+              .getAttribute("aria-pressed"),
+          )
+          .toBe("true");
+        const viewport = (await canvas.boundingBox())!;
+        const all = canvas.locator("[data-artboard]");
+        expect(await all.count()).toBe(7);
+        for (const artboard of await all.all()) {
+          const box = (await artboard.boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(viewport.x);
+          expect(box.x + box.width).toBeLessThanOrEqual(
+            viewport.x + viewport.width,
+          );
+          expect(box.y).toBeGreaterThanOrEqual(viewport.y);
+          expect(box.y + box.height).toBeLessThanOrEqual(
+            viewport.y + viewport.height,
+          );
+        }
+        const dashboard = board("dashboard");
+        const before = (await dashboard.boundingBox())!;
+        await dashboard.click();
+        expect(selector()).toBe(root + "/dashboard");
+        expect(new URL(page.url()).searchParams.get("view")).toBe("page");
+        const fitted = (await dashboard.boundingBox())!;
+        expect(fitted.width).toBeGreaterThan(before.width);
+        expect(fitted.x + fitted.width / 2).toBeCloseTo(
+          viewport.x + viewport.width / 2,
+          0,
+        );
+        await page
+          .getByRole("button", { name: "Fit page", exact: true })
+          .click();
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await dashboard.dblclick({ delay: 80 });
+        await page.getByText("Frame history · 1 variant").waitFor();
+        expect(selector()).toBe(root + "/dashboard");
+        await expect
+          .poll(() => canvas.locator(".dk-variant-card").count())
+          .toBe(1);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+      }
       await page.goto(origin + "/?view=page&frame=" + root);
-      await frames
-        .getByRole("button", { name: "Dashboard", exact: true })
-        .click();
-      const rightmost = (await board("overview").boundingBox())!;
-      const inspectorBox = (await inspector.boundingBox())!;
-      expect(rightmost.x + rightmost.width).toBeLessThan(inspectorBox.x);
       await grid.click();
       await page.reload();
       await expect.poll(() => grid.getAttribute("aria-pressed")).toBe("true");

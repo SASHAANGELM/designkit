@@ -43,7 +43,7 @@ With Studio running, edit `src/designkit.root.tsx` and save to update the previe
 
 ### Browse and compare variants
 
-Declare an original and its revisions with `<Variant>` in your frame. Studio previews the active artwork on the page. Open the frame to see its history, inspect or compare variants, and copy a link to an exact version. Use the arrow keys to navigate the canvas or sidebar, and Ctrl/Command + K to search the workspace. [Frame history and keyboard controls](docs/SDK.md#author-frame-history)
+Declare an original and its revisions with `<Variant>` in your frame. Studio previews the active artwork on the page. Click a frame to zoom to it. Double-click to open its variant canvas. Click any variant to zoom to its artwork and open its inspector. You can also compare two variants or copy a link to an exact version. Use the arrow keys to navigate the canvas or sidebar, and Ctrl/Command + K to search the workspace. [Frame history and keyboard controls](docs/SDK.md#author-frame-history)
 
 Preview an export with `npm run export -- --dry-run --frame workspace/main/blank --json` to check the destination, dimensions, and whether Designkit would render, reuse, or block it.
 

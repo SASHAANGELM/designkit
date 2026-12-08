@@ -30,8 +30,6 @@ import {
   FrameHistory,
   VariantComparison,
   variantLink,
-  cardWidth,
-  cardHeight,
   historyLayout,
 } from "./studio-history.js";
 import { directionalNeighbor, rowNeighbor } from "./studio-navigation.js";
@@ -279,12 +277,10 @@ function readLocation() {
       view === "home" || view === "project" || view === "frame" ? view : "page",
     selectors: query.getAll("frame"),
     legacy: !query.has("view"),
-    artwork: query.get("mode") === "artwork",
   } satisfies {
     destination: Destination;
     selectors: string[];
     legacy: boolean;
-    artwork: boolean;
   };
 }
 
@@ -377,8 +373,10 @@ function Preview({
   state,
   onState,
   variant,
+  cropNested = focused,
 }: {
   variant?: string;
+  cropNested?: boolean;
   page: PageInfo;
   placement: Placement;
   active: boolean;
@@ -395,7 +393,7 @@ function Preview({
   const selector = `${page.projectId}/${page.id}/${frame.id}`;
   useFrameState(ref, loaded || active, onState);
   const path = `/render/${selector}${variant ? `@${variant}` : ""}`;
-  const crop = focused && selectedNested[0];
+  const crop = cropNested && selectedNested[0];
   const clipPath = crop
     ? `inset(${crop.y}px ${frame.width - crop.x - crop.width}px ${frame.height - crop.y - crop.height}px ${crop.x}px)`
     : undefined;
@@ -410,6 +408,7 @@ function Preview({
         clipPath,
       }}
       data-artboard={frame.id}
+      data-artboard-variant={variant}
       data-active={active || undefined}
     >
       {!focused && (
@@ -441,7 +440,7 @@ function Preview({
         width={frame.width}
         height={frame.height}
       />
-      {!focused &&
+      {!cropNested &&
         selectedNested.map((nested) => (
           <div
             key={nested.id}
@@ -563,7 +562,7 @@ function CopyButton({
 }
 
 const panelClass =
-  "absolute inset-y-3 z-1 min-w-0 overflow-auto overscroll-contain rounded-[10px] border border-solid border-studio-border bg-studio-panel shadow-[0_6px_20px_#0003] backdrop-blur-[16px] max-[660px]:top-auto max-[660px]:max-h-[42%] max-[660px]:w-[min(44%,224px)]";
+  "min-h-0 min-w-0 overflow-auto overscroll-contain bg-studio-panel";
 const panelTitleClass = "m-0 pb-[7px] text-[12px] font-[670]";
 const inspectorSectionClass =
   "border-0 border-b border-solid border-studio-border p-[13px]";
@@ -590,7 +589,6 @@ function editorUrl(declaration: {
 }
 
 function Inspector({
-  panelRef,
   selectors,
   selectionReady,
   frame,
@@ -601,7 +599,6 @@ function Inspector({
   exporting,
   runExport,
 }: {
-  panelRef: RefObject<HTMLElement | null>;
   selectors: string[];
   selectionReady: boolean;
   frame: RootInfo;
@@ -677,11 +674,7 @@ function Inspector({
   }
 
   return (
-    <aside
-      className={panelClass + " right-3 w-[clamp(182px,22vw,264px)]"}
-      aria-label="Inspector"
-      ref={panelRef}
-    >
+    <aside className={panelClass + " dk-inspector"} aria-label="Inspector">
       {multiple ? (
         <section className={inspectorSectionClass}>
           <h2 className={panelTitleClass}>
@@ -904,8 +897,6 @@ function Inspector({
 function Studio() {
   const registry = useRef<HTMLIFrameElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
-  const frameList = useRef<HTMLElement>(null);
-  const inspector = useRef<HTMLElement>(null);
   const [exporting, setExporting] = useState(false);
   const [headerResult, setHeaderResult] = useState<{
     label: string;
@@ -914,15 +905,9 @@ function Studio() {
   const [report, setReport] = useState<RenderState>();
   const [renders, setRenders] = useState<Record<string, RenderState>>({});
   const [route, setRoute] = useState(readLocation);
-  const [historySelection, setHistorySelection] = useState<{
-    root: string;
-    id: string;
-  }>();
   const [comparison, setComparison] = useState<[string, string]>();
   const comparisonCenter = useRef<Point>({ x: 0, y: 0 });
   const historyFocus = useRef(false);
-  const artworkFocus = useRef(false);
-  const lastArtwork = useRef<string | undefined>(undefined);
   const { destination, selectors } = route;
   const selector = selectors.at(-1) ?? "";
   const home = destination === "home";
@@ -933,7 +918,6 @@ function Studio() {
   const viewTarget = useRef<View>(undefined);
   const [focusRequest, setFocusRequest] = useState<{
     bounds: Bounds;
-    mode?: "page" | "reveal";
   }>();
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [isDragging, setDragging] = useState(false);
@@ -976,6 +960,7 @@ function Studio() {
   const drag = useRef<
     (Point & { view: View; frame?: string; moved: boolean }) | null
   >(null);
+  const pageClick = useRef<{ first?: string; pending?: string | null }>(null);
   const projects = report?.registry?.projects ?? [];
   const [projectId, pageId] = selector.split("/");
   const project = projects.find((item) => item.id === projectId) ?? projects[0];
@@ -1038,21 +1023,23 @@ function Studio() {
   } = splitFrameSelector(frameKey ?? "");
   const active = positions.find(({ frame }) => frame.id === requestedRoot);
   const activeKey = active && `${pageKey}/${active.frame.id}`;
+  const graphVariant =
+    variant ?? (focused && nestedId ? active?.frame.activeVariant : undefined);
   const previewKey =
-    activeKey && variant ? `${activeKey}@${variant}` : activeKey;
+    activeKey && graphVariant ? `${activeKey}@${graphVariant}` : activeKey;
   const activeState = previewKey ? renders[previewKey] : undefined;
   const variantInfo = active?.frame.variants?.find(({ id }) => id === variant);
   const graph = useMemo(
-    () => historyLayout(active?.frame.variants ?? []),
-    [active?.frame.variants],
+    () =>
+      active?.frame.variants
+        ? historyLayout(active.frame, active.frame.variants)
+        : [],
+    [active?.frame],
   );
-  const historyView = Boolean(
-    focused && !variant && !nestedId && !route.artwork && graph.length,
-  );
-  const selectedCard =
-    (historySelection?.root === activeKey &&
-      graph.find(({ id }) => id === historySelection?.id)) ||
-    graph.find(({ id }) => id === active?.frame.activeVariant);
+  const historyView = focused && graph.length > 0;
+  const selectedCard = graph.find(({ id }) => id === graphVariant);
+  const defaultCard =
+    selectedCard ?? graph.find(({ id }) => id === active?.frame.activeVariant);
   const compareCards =
     historyView && comparison
       ? comparison
@@ -1068,22 +1055,21 @@ function Studio() {
           width: active.frame.width,
           height: active.frame.height,
         }
-      : combinedBounds(
-          graph.map(({ x, y }) => ({
-            x,
-            y,
-            width: cardWidth,
-            height: cardHeight,
-          })),
-        )
+      : combinedBounds(graph)
     : undefined;
+  const selectedPlacement =
+    active && selectedCard
+      ? { frame: active.frame, x: selectedCard.x, y: selectedCard.y }
+      : active;
   const showFrames = !focused || Boolean(activeState?.nested?.length);
   const selectedNested = activeState?.nested?.find(({ id }) => id === nestedId);
   const selectedKeys = focused ? (frameKey ? [frameKey] : []) : pageSelection;
   const selectionReady = selectedKeys.every((key) => {
     const { project, page, frame, variant, nested } = splitFrameSelector(key);
+    const base = `${project}/${page}/${frame}`;
     const state =
-      renders[`${project}/${page}/${frame}${variant ? `@${variant}` : ""}`];
+      renders[variant ? `${base}@${variant}` : base] ??
+      (focused && key === frameKey ? activeState : undefined);
     return (
       state?.status === "ready" &&
       (!nested ||
@@ -1096,7 +1082,7 @@ function Studio() {
   const fitLabel = historyView
     ? comparing
       ? "Fit comparison"
-      : "Fit history"
+      : "Fit variants"
     : selectedKeys.length > 1
       ? "Fit selected frames"
       : active
@@ -1193,10 +1179,6 @@ function Studio() {
           "The pinned variant was removed. Choose an available variant and place a new pin to reattach this conversation.",
         unattached: true,
       };
-    const showingVariant =
-      focused && placement === active
-        ? (variant ?? board.activeVariant)
-        : board.activeVariant;
     const anchorVariant = pinnedVariant ?? board.activeVariant;
     const base = `${pageKey}/${root}`;
     const exactKey = anchorVariant ? `${base}@${anchorVariant}` : base;
@@ -1217,23 +1199,33 @@ function Studio() {
         warning:
           render?.status === "ready"
             ? "Nested frame is unavailable."
-            : showingVariant === anchorVariant
+            : historyView || board.activeVariant === anchorVariant
               ? "Waiting for the frame preview."
               : undefined,
         unattached: Boolean(pinnedVariant && render?.status === "ready"),
       };
     const frame = nested || board;
-    const bounds = boundsOf(placement, nested || undefined);
+    const card =
+      historyView && placement === active
+        ? graph.find(({ id }) => id === anchorVariant)
+        : undefined;
+    const pinPlacement = card
+      ? { frame: board, x: card.x, y: card.y }
+      : placement;
+    const bounds = boundsOf(pinPlacement, nested || undefined);
     const point = { x: bounds.x + anchor.x, y: bounds.y + anchor.y };
-    const inFocusedView =
-      !focused ||
-      (placement === active &&
-        (!selectedNested ||
-          (point.x >= placement.x + selectedNested.x &&
-            point.y >= placement.y + selectedNested.y &&
-            point.x <= placement.x + selectedNested.x + selectedNested.width &&
-            point.y <=
-              placement.y + selectedNested.y + selectedNested.height)));
+    const visible = focused
+      ? placement === active &&
+        (historyView
+          ? Boolean(card) && !comparing
+          : !selectedNested ||
+            (point.x >= placement.x + selectedNested.x &&
+              point.y >= placement.y + selectedNested.y &&
+              point.x <=
+                placement.x + selectedNested.x + selectedNested.width &&
+              point.y <=
+                placement.y + selectedNested.y + selectedNested.height))
+      : board.activeVariant === anchorVariant;
     const inside = anchor.x <= bounds.width && anchor.y <= bounds.height;
     const resized =
       Math.abs(anchor.width - bounds.width) > 0.01 ||
@@ -1248,10 +1240,7 @@ function Studio() {
       warning: resized
         ? "Frame size changed since the pin was placed."
         : undefined,
-      point:
-        inside && inFocusedView && showingVariant === anchorVariant
-          ? point
-          : undefined,
+      point: inside && visible ? point : undefined,
     };
   }
 
@@ -1331,7 +1320,7 @@ function Studio() {
     if (anchor.kind === "frame") {
       const bounds =
         focused && active
-          ? boundsOf(active, selectedNested)
+          ? boundsOf(selectedPlacement ?? active, selectedNested)
           : boundsForFrame(anchor.selector);
       if (bounds) setFocusRequest({ bounds });
     } else if (!focused && !describeThread(anchor).unattached) {
@@ -1371,7 +1360,7 @@ function Studio() {
   }
 
   const visiblePins =
-    threadsOpen && !historyView
+    threadsOpen && !comparing
       ? viewThreads.flatMap((thread) => {
           const { point } = describeThread(thread.anchor);
           return expandedThreads[thread.status] && point
@@ -1418,16 +1407,23 @@ function Studio() {
       .elementsFromPoint(clientX, clientY)
       .map((element) => element.closest<HTMLElement>("[data-artboard]"))
       .find(Boolean);
-    const placement = visiblePositions.find(
+    const basePlacement = visiblePositions.find(
       ({ frame }) => frame.id === artboard?.dataset.artboard,
     );
+    const card =
+      historyView &&
+      graph.find(({ id }) => id === artboard?.dataset.artboardVariant);
+    const placement =
+      card && basePlacement
+        ? { frame: basePlacement.frame, x: card.x, y: card.y }
+        : basePlacement;
     const round = (value: number) => Math.round(value * 100) / 100;
     if (placement && artboard) {
       const base = `${pageKey}/${placement.frame.id}`;
       const exact =
-        (focused ? variant : undefined) ?? placement.frame.activeVariant;
+        artboard.dataset.artboardVariant ?? placement.frame.activeVariant;
       const root = exact ? `${base}@${exact}` : base;
-      const renderKey = focused ? (previewKey ?? base) : base;
+      const renderKey = artboard.dataset.artboardVariant ? root : base;
       const hit = artboard
         .querySelector("iframe")
         ?.contentDocument?.elementsFromPoint(
@@ -1536,28 +1532,16 @@ function Studio() {
   useEffect(() => stopAnimation, []);
 
   function canvasArea(element: HTMLDivElement) {
-    let top = historyView ? (element.clientWidth <= 660 ? 112 : 70) : 62;
-    const padding = 26;
-    let left = padding;
-    let right = element.clientWidth - padding;
-    let bottom = element.clientHeight - 52;
-    for (const panel of [frameList.current, inspector.current]) {
-      if (!panel) continue;
-      // On narrow screens the panels leave room above them instead of between them.
-      if (panel.offsetTop > element.clientHeight / 2) {
-        top = focused && graph.length ? 103 : 72;
-        bottom = Math.min(bottom, panel.offsetTop - 12);
-      } else if (panel === frameList.current)
-        left = panel.offsetLeft + panel.offsetWidth + padding;
-      else right = panel.offsetLeft - padding;
-    }
-    if (showLayoutControl) {
-      top = Math.max(top, element.clientWidth <= 660 ? 104 : 62);
-      const errors = registryErrorPanel.current;
-      if (errors)
-        top = Math.max(top, errors.offsetTop + errors.offsetHeight + padding);
-    }
-    return { left, right, top, bottom };
+    const errors = registryErrorPanel.current;
+    return {
+      left: 24,
+      right: element.clientWidth - 24,
+      top: Math.max(
+        34,
+        errors ? errors.offsetTop + errors.offsetHeight + 12 : 0,
+      ),
+      bottom: element.clientHeight - 30,
+    };
   }
 
   function fit(bounds: Bounds, { page = false, animate = true } = {}) {
@@ -1566,8 +1550,10 @@ function Studio() {
     const { left, right, top, bottom } = canvasArea(element);
     const center = { x: (left + right) / 2, y: (top + bottom) / 2 };
     if (comparing) comparisonCenter.current = center;
-    const width = comparing ? (right - left) / 2 - 22 : right - left;
-    const height = comparing ? bottom - top - 84 : bottom - top;
+    const width = comparing
+      ? (element.clientWidth - 42) / 2 - 24
+      : right - left;
+    const height = comparing ? element.clientHeight - 114 : bottom - top;
     const fitScale = Math.min(width / bounds.width, height / bounds.height);
     const scale = scaleInRange(Math.min(fitScale, 1));
     const alignTopLeft = page && fitScale < 1;
@@ -1618,33 +1604,7 @@ function Studio() {
   }
 
   useLayoutEffect(() => {
-    const element = canvas.current;
-    if (!focusRequest || !element) return;
-    const { bounds, mode } = focusRequest;
-    if (mode !== "reveal") {
-      fit(bounds, { page: mode === "page" });
-      return;
-    }
-    const { left, right, top, bottom } = canvasArea(element);
-    const width = bounds.width * view.scale;
-    const height = bounds.height * view.scale;
-    if (width > right - left || height > bottom - top) {
-      fit(bounds);
-      return;
-    }
-    const x = Math.max(
-      left,
-      Math.min(right - width, view.x + bounds.x * view.scale),
-    );
-    const y = Math.max(
-      top,
-      Math.min(bottom - height, view.y + bounds.y * view.scale),
-    );
-    moveView({
-      ...view,
-      x: x - bounds.x * view.scale,
-      y: y - bounds.y * view.scale,
-    });
+    if (focusRequest) fit(focusRequest.bounds);
   }, [focusRequest]);
 
   useLayoutEffect(() => {
@@ -1653,7 +1613,7 @@ function Studio() {
       return;
     }
     const fitKey = focused
-      ? `frame/${previewKey}/${selectedNested?.id ?? ""}/${historyView}/${comparing}`
+      ? `frame/${frameKey}/${selectedNested?.id ?? ""}/${graph.map(({ id, x, y, width, height }) => `${id}:${x},${y},${width},${height}`).join(";")}/${comparing}`
       : `${destination}/${pageKey}/${layout}/${flowFitKey}`;
     if (lastFit.current === fitKey) return;
     const animate = lastFit.current !== undefined;
@@ -1662,7 +1622,9 @@ function Studio() {
     if (pin && pin.selector === pageKey && (pin.layout ?? "grid") === layout) {
       pendingPagePin.current = undefined;
       revealPagePin(pin);
-    } else if (graphBounds) fit(graphBounds, { animate });
+    } else if (historyView && selectedPlacement && selectedCard && !comparing)
+      fit(boundsOf(selectedPlacement, selectedNested), { animate });
+    else if (graphBounds) fit(graphBounds, { animate });
     else if (
       active &&
       (focused || (route.legacy && selector.split("/").length >= 3))
@@ -1677,7 +1639,7 @@ function Studio() {
     layout,
     flowFitKey,
     pageBounds,
-    previewKey,
+    frameKey,
     historyView,
     comparing,
     graph,
@@ -1686,11 +1648,13 @@ function Studio() {
     selector,
     route.legacy,
     selectedNested,
+    selectedPlacement,
+    selectedCard,
   ]);
 
   useLayoutEffect(() => {
     const element = canvas.current;
-    if (!comparing || !element || !graphBounds) return;
+    if (!element || !positions.length) return;
     let width = element.clientWidth;
     let height = element.clientHeight;
     const observer = new ResizeObserver(() => {
@@ -1698,11 +1662,23 @@ function Studio() {
         return;
       width = element.clientWidth;
       height = element.clientHeight;
-      fit(graphBounds);
+      if (historyView && selectedPlacement && selectedCard && !comparing)
+        fit(boundsOf(selectedPlacement, selectedNested));
+      else if (graphBounds) fit(graphBounds);
+      else if (focused && active) fit(boundsOf(active, selectedNested));
+      else if (pageBounds) fit(pageBounds, { page: true });
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [comparing, active]);
+  }, [
+    overview,
+    focused,
+    comparing,
+    active,
+    selectedCard,
+    selectedNested,
+    pageBounds,
+  ]);
 
   useEffect(() => {
     const restore = () => {
@@ -1719,13 +1695,11 @@ function Studio() {
     view: Destination,
     next: string | string[],
     replace = false,
-    artwork = false,
   ) {
     const url = new URL(location.href);
     url.searchParams.set("view", view);
     url.searchParams.delete("frame");
     url.searchParams.delete("mode");
-    if (artwork) url.searchParams.set("mode", "artwork");
     for (const key of typeof next === "string" ? [next] : next) {
       if (key) url.searchParams.append("frame", key);
     }
@@ -1848,35 +1822,22 @@ function Studio() {
         : [...pageSelection, key];
     } else if (key) {
       const bounds = boundsForFrame(key);
-      if (bounds) {
-        const element = canvas.current;
-        if (layout === "flow" && !active && pageBounds && element) {
-          const { left, right, top, bottom } = canvasArea(element);
-          const x = view.x + pageBounds.x * view.scale;
-          const y = view.y + pageBounds.y * view.scale;
-          const fits =
-            x >= left - 1 &&
-            y >= top - 1 &&
-            x + pageBounds.width * view.scale <= right + 1 &&
-            y + pageBounds.height * view.scale <= bottom + 1;
-          setFocusRequest(
-            fits
-              ? { bounds: pageBounds, mode: "page" }
-              : { bounds, mode: "reveal" },
-          );
-        } else {
-          setFocusRequest({
-            bounds,
-            mode: layout === "flow" ? "reveal" : undefined,
-          });
-        }
-      }
+      if (bounds) setFocusRequest({ bounds });
     }
+
     navigate("page", next.length ? next : pageKey, true);
   }
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.target !== event.currentTarget) return;
+    if (
+      event.defaultPrevented ||
+      (event.target !== event.currentTarget &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest(".dk-variant-card")
+        ))
+    )
+      return;
     if (placingThread && event.key === "Escape") {
       cancelThreadPlacement();
       event.preventDefault();
@@ -1885,12 +1846,13 @@ function Studio() {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (
       event.key === "Escape" &&
-      focused &&
-      !historyView &&
-      graph.length &&
-      !selectedThread
+      historyView &&
+      variant &&
+      activeKey &&
+      !selectedThread &&
+      !comparing
     ) {
-      returnToHistory();
+      navigate("frame", activeKey);
       event.preventDefault();
       return;
     }
@@ -1950,10 +1912,22 @@ function Studio() {
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 && event.button !== 1) return;
     const target = event.target as Element;
-    if (target.closest("button, a, input, textarea, select, label")) return;
+    if (target.closest("button, input, textarea, select, label")) return;
+    const link = target.closest("a");
+    if (
+      link &&
+      (!link.matches(".dk-variant-card") ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey)
+    )
+      return;
     stopAnimation();
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (!link || placingThread || event.button === 1) {
+      event.currentTarget.focus({ preventScroll: true });
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
     drag.current = {
       x: event.clientX,
       y: event.clientY,
@@ -1969,8 +1943,11 @@ function Studio() {
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (!start.moved && Math.hypot(dx, dy) < 4) return;
-    start.moved = true;
-    setDragging(true);
+    if (!start.moved) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      start.moved = true;
+      setDragging(true);
+    }
     setView({
       scale: start.view.scale,
       x: start.view.x + dx,
@@ -1992,56 +1969,33 @@ function Studio() {
       return;
     if (placingThread) placeThreadPin(event.clientX, event.clientY);
     else if (!focused)
-      selectOnPage(
-        start.frame ? `${pageKey}/${start.frame}` : undefined,
-        event,
-      );
+      pageClick.current = {
+        first: pageClick.current?.first,
+        pending: start.frame ?? null,
+      };
   }
 
   function focusVariant(id: string) {
-    if (!activeKey) return;
-    setHistorySelection({ root: activeKey, id });
+    if (!activeKey || placingThread) return;
+    if (comparing) {
+      setComparison(undefined);
+      historyFocus.current = true;
+    }
+    const exact = `${activeKey}@${id}`;
+    if (exact === frameKey && selectedCard && !comparing) fit(selectedCard);
+    else navigate("frame", exact);
     document
       .getElementById(`variant-card-${id}`)
       ?.focus({ preventScroll: true });
   }
 
-  function inspectVariant(id: string) {
-    if (!activeKey) return;
-    setHistorySelection({ root: activeKey, id });
-    artworkFocus.current = true;
-    navigate("frame", `${activeKey}@${id}`);
-  }
-
-  function returnToHistory() {
-    if (!activeKey) return;
-    if (variant && variantInfo)
-      setHistorySelection({ root: activeKey, id: variant });
-    historyFocus.current = true;
-    navigate("frame", activeKey);
-  }
-
   useLayoutEffect(() => {
-    if (!historyView && artworkFocus.current) {
-      artworkFocus.current = false;
-      canvas.current?.focus({ preventScroll: true });
-    }
-    const previous = lastArtwork.current;
-    lastArtwork.current = focused && variant ? previewKey : undefined;
-    const backFromVariant = previous?.startsWith(activeKey + "@");
-    if (
-      !historyView ||
-      comparing ||
-      !selectedCard ||
-      (!historyFocus.current && !backFromVariant)
-    )
-      return;
+    if (!historyFocus.current || comparing || !defaultCard) return;
     historyFocus.current = false;
-    const restored = previous?.split("@")[1];
-    focusVariant(
-      graph.find(({ id }) => id === restored)?.id ?? selectedCard.id,
-    );
-  }, [historyView, selectedCard, comparing, frameKey]);
+    document
+      .getElementById(`variant-card-${defaultCard.id}`)
+      ?.focus({ preventScroll: true });
+  }, [defaultCard, comparing]);
 
   function frameItems(view: "page" | "frame", nestedRoot?: string) {
     const select = (key: string, event: MouseEvent<HTMLButtonElement>) => {
@@ -2208,10 +2162,32 @@ function Studio() {
     });
   }
 
+  const registryErrors =
+    report?.registry?.errors.length || report?.error ? (
+      <div
+        ref={registryErrorPanel}
+        className={`z-2 max-h-[35%] overflow-auto rounded-md border border-solid border-studio-border bg-studio-error-surface px-3 ${overview ? "" : "absolute inset-x-3 top-3"}`}
+      >
+        {report.registry?.errors.map((error, i) => (
+          <p key={i} className={diagnosticTextClass} role="alert">
+            {error.source && (
+              <strong className="mb-1 block">{error.source}</strong>
+            )}
+            {error.message}
+          </p>
+        ))}
+        {report.error && (
+          <p className={diagnosticTextClass} role="alert">
+            {report.error}
+          </p>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)] text-[13px] max-[660px]:grid-rows-[auto_minmax(0,1fr)]">
+    <div className="dk-studio grid h-dvh min-w-0 grid-cols-[minmax(0,1fr)] text-[13px]">
       <iframe ref={registry} src="/registry" title="Design registry" hidden />
-      <header className="relative z-2 col-span-full flex min-w-0 items-center gap-2.5 px-3 whitespace-nowrap max-[660px]:grid max-[660px]:grid-cols-[minmax(0,1fr)_auto] max-[660px]:gap-1.5 max-[660px]:py-2">
+      <header className="dk-studio-header relative z-2 col-span-full flex min-w-0 items-center gap-2.5 px-3 whitespace-nowrap max-[660px]:grid max-[660px]:grid-cols-[minmax(0,1fr)_auto] max-[660px]:gap-1.5 max-[660px]:py-2">
         <Button
           variant="plain"
           className="inline-flex w-max items-center gap-[0.18em] rounded-[5px] font-studio-wordmark text-[17px] leading-none whitespace-nowrap hover:text-studio-accent"
@@ -2316,9 +2292,8 @@ function Studio() {
         <div className="ms-auto flex items-center gap-2 max-[660px]:col-start-2 max-[660px]:row-start-1">
           <WorkspaceSearch
             projects={projects}
-            onOpen={({ selector, variant }) => {
-              artworkFocus.current = true;
-              navigate("frame", selector, false, !variant);
+            onOpen={({ selector }) => {
+              navigate("frame", selector);
               canvas.current?.focus({ preventScroll: true });
             }}
           />
@@ -2370,36 +2345,10 @@ function Studio() {
         className={
           overview
             ? "relative z-0 col-span-full min-h-0 min-w-0 overflow-auto border-0 border-t border-solid border-studio-border bg-studio-canvas p-[clamp(16px,4vw,44px)]"
-            : "relative z-0 min-h-0 min-w-0"
+            : "dk-workspace relative z-0 min-h-0 min-w-0"
         }
       >
-        {report?.registry?.errors.length || report?.error ? (
-          <div
-            ref={registryErrorPanel}
-            className={
-              "z-2 max-h-[35%] overflow-auto rounded-md border border-solid border-studio-border bg-studio-error-surface px-3" +
-              (overview
-                ? ""
-                : showLayoutControl
-                  ? " absolute inset-x-3 top-13 max-[660px]:top-22"
-                  : " absolute inset-x-3 top-3")
-            }
-          >
-            {report.registry?.errors.map((error, i) => (
-              <p key={i} className={diagnosticTextClass} role="alert">
-                {error.source && (
-                  <strong className="mb-1 block">{error.source}</strong>
-                )}
-                {error.message}
-              </p>
-            ))}
-            {report.error && (
-              <p className={diagnosticTextClass} role="alert">
-                {report.error}
-              </p>
-            )}
-          </div>
-        ) : null}
+        {overview && registryErrors}
         {overview ? (
           <>
             <h1 className="mt-0 mb-5 text-[22px]">
@@ -2467,343 +2416,520 @@ function Studio() {
             )}
           </>
         ) : (
-          <>
-            <div
-              className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-studio-accent data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"
-              data-focused={(focused && !historyView) || undefined}
-              data-placing-thread={placingThread || undefined}
-              data-thread-canvas
-              style={{
-                cursor: placingThread && !isDragging ? "crosshair" : undefined,
-                backgroundPosition:
-                  focused && !historyView
-                    ? undefined
-                    : `${view.x}px ${view.y}px`,
-              }}
-              ref={canvas}
-              tabIndex={0}
-              role="region"
-              aria-label="Design canvas. Arrow keys select frames or pan. Shift and arrows pan, plus and minus zoom, and zero fits."
-              data-dragging={isDragging || undefined}
-              onKeyDown={keyDown}
-              onPointerDown={startDrag}
-              onPointerMove={moveDrag}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onDoubleClick={(event) => {
-                if (
-                  focused ||
-                  placingThread ||
-                  threadDraft ||
-                  !pageKey ||
-                  event.shiftKey ||
-                  event.metaKey ||
-                  event.ctrlKey
-                )
-                  return;
-                const artboard = document
-                  .elementFromPoint(event.clientX, event.clientY)
-                  ?.closest<HTMLElement>("[data-artboard]")?.dataset.artboard;
-                if (artboard) navigate("frame", `${pageKey}/${artboard}`);
-              }}
-            >
-              {historyView && active && activeKey ? (
-                comparing ? (
-                  <VariantComparison
-                    frame={active.frame}
-                    selector={activeKey}
-                    variants={graph}
-                    sides={compareCards}
-                    view={{
-                      x: view.x - comparisonCenter.current.x,
-                      y: view.y - comparisonCenter.current.y,
-                      scale: view.scale,
-                    }}
-                    onInspect={inspectVariant}
-                    onChange={(index, id) => {
-                      const next: [string, string] = [
-                        compareCards[0].id,
-                        compareCards[1].id,
-                      ];
-                      next[index] = id;
-                      setComparison(next);
-                    }}
-                  />
-                ) : (
-                  <FrameHistory
-                    frame={active.frame}
-                    selector={activeKey}
-                    graph={graph}
-                    selected={selectedCard?.id}
-                    view={view}
-                    onFocus={focusVariant}
-                    onInspect={inspectVariant}
-                    onReveal={fit}
-                  />
-                )
-              ) : page && visiblePositions.length ? (
-                <div
-                  data-canvas-world
-                  className="absolute top-0 left-0 size-px origin-top-left"
-                  style={
-                    {
-                      transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-                      "--canvas-scale": view.scale,
-                      "--artboard-outline": `${1.5 / view.scale}px`,
-                    } as React.CSSProperties
-                  }
-                >
-                  {connectors && (
-                    <ConnectorLayer
-                      links={connectors}
-                      selected={
-                        selectedKeys.length === 1 ? requestedRoot : undefined
-                      }
-                      scale={view.scale}
+          <section
+            className="dk-canvas-column"
+            aria-label={focused ? "Frame view" : "Page view"}
+          >
+            <div className="dk-canvas-bar">
+              {historyView && active && activeKey && defaultCard ? (
+                <>
+                  <strong>
+                    {comparing
+                      ? "Compare variants"
+                      : `Frame history · ${graph.length} ${graph.length === 1 ? "variant" : "variants"}`}
+                  </strong>
+                  {comparing ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        className="dk-history-action"
+                        onClick={() =>
+                          setComparison([
+                            compareCards[1].id,
+                            compareCards[0].id,
+                          ])
+                        }
+                      >
+                        Swap sides
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="dk-history-action"
+                        onClick={fitSelection}
+                      >
+                        <Icon name="fit" /> Fit both
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="dk-history-action"
+                        onClick={() => {
+                          historyFocus.current = true;
+                          setComparison(undefined);
+                        }}
+                      >
+                        Back to variants
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        variant="outline"
+                        className="dk-history-action"
+                        disabled={graph.length < 2}
+                        onClick={() => {
+                          const other =
+                            defaultCard.parent ??
+                            graph.find(({ id }) => id !== defaultCard.id)?.id;
+                          if (other) setComparison([defaultCard.id, other]);
+                        }}
+                      >
+                        Compare variants
+                      </Button>
+                      <CopyButton
+                        label="Copy variant link"
+                        hint="Copy direct link to this variant"
+                        text={variantLink(`${activeKey}@${defaultCard.id}`)}
+                      />
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <strong>{focused ? active?.frame.name : page?.name}</strong>
+                  {showLayoutControl && (
+                    <LayoutControl
+                      layout={layout}
+                      onChange={changeLayout}
+                      disabled={placingThread || Boolean(threadDraft)}
                     />
                   )}
-                  {visiblePositions.map((position) => {
-                    const base = `${page.projectId}/${page.id}/${position.frame.id}`;
-                    const key =
-                      focused && variant ? `${base}@${variant}` : base;
-                    const nested =
-                      renders[key]?.nested?.filter(({ id }) =>
-                        selectedKeys.includes(`${key}/${id}`),
-                      ) ?? [];
-                    const isActive =
-                      selectedKeys.includes(key) ||
-                      selectedKeys.some((selector) =>
-                        selector.startsWith(`${key}/`),
-                      );
-                    return (
-                      <Preview
-                        key={key}
-                        page={page}
-                        placement={position}
-                        active={isActive}
-                        selected={selectedKeys.includes(key)}
-                        focused={focused}
-                        variant={focused ? variant : undefined}
-                        state={renders[key]}
-                        selectedNested={nested}
-                        onSelect={(event) => {
-                          canvas.current?.focus({ preventScroll: true });
-                          selectOnPage(key, event);
-                        }}
-                        onState={(state) =>
-                          setRenders((previous) => ({
-                            ...previous,
-                            [key]: state,
-                          }))
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="grid h-full place-items-center text-studio-muted">
-                  {!report
-                    ? "Loading designs…"
-                    : report.status === "error"
-                      ? "Registry unavailable"
-                      : focused
-                        ? "Frame unavailable"
-                        : page
-                          ? "No frames on this page"
-                          : project
-                            ? "No pages in this project"
-                            : "No designs found"}
-                </div>
+                </>
               )}
-              {visiblePins.map(({ thread, point }) => {
-                return (
-                  <ThreadPin
-                    key={thread.id}
-                    point={{
-                      x: view.x + point.x * view.scale,
-                      y: view.y + point.y * view.scale,
-                    }}
-                    number={threadNumbers.get(thread.id)!}
-                    selected={
-                      thread.id === threadId || thread.id === threadHighlight
-                    }
-                    tabIndex={thread.id === pinTab ? 0 : -1}
-                    onFocus={() => {
-                      setPinCursor(thread.id);
-                      setThreadHighlight(thread.id);
-                    }}
-                    onNavigate={(event) => {
-                      const next = directionalNeighbor(
-                        keyboardPins,
-                        point,
-                        event.key,
-                        (item) => item.point,
-                      );
-                      if (next) {
-                        const button = document.getElementById(
-                          `pin-${next.thread.id}`,
-                        );
-                        button?.focus({ preventScroll: true });
-                      }
-                    }}
-                    id={`pin-${thread.id}`}
-                    resolved={thread.status === "resolved"}
-                    disabled={threadStore.busy || placingThread}
-                    placing={placingThread}
-                    onSelect={() =>
-                      selectThread(thread.id === threadId ? undefined : thread)
-                    }
-                    onDrop={async (x, y) => {
-                      const anchor = anchorAt(x, y);
-                      if (!anchor) return;
-                      const result = await threadStore.save({
-                        action: "reattach",
-                        id: thread.id,
-                        revision: thread.revision,
-                        anchor,
-                      });
-                      if (result && thread.id === threadId)
-                        showSavedThread(result);
-                    }}
-                  />
-                );
-              })}
-              {threadsOpen &&
-                threadDraft &&
-                (() => {
-                  const { point } = describeThread(threadDraft);
-                  if (!point) return null;
-                  return (
-                    <span
-                      aria-hidden="true"
-                      className="studio-thread-pin pointer-events-none"
-                      data-draft=""
-                      style={{
-                        left: view.x + point.x * view.scale,
-                        top: view.y + point.y * view.scale,
-                      }}
-                    >
-                      <Icon name="comment" />
-                    </span>
-                  );
-                })()}
             </div>
-            {showLayoutControl && (
-              <LayoutControl
-                layout={layout}
-                onChange={changeLayout}
-                disabled={placingThread || Boolean(threadDraft)}
+            <div className="dk-canvas-viewport">
+              {registryErrors}
+              <div
+                className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-studio-accent data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"
+                data-focused={(focused && !historyView) || undefined}
+                data-placing-thread={placingThread || undefined}
+                data-thread-canvas
+                style={{
+                  cursor:
+                    placingThread && !isDragging ? "crosshair" : undefined,
+                  backgroundPosition:
+                    focused && !historyView
+                      ? undefined
+                      : `${view.x}px ${view.y}px`,
+                }}
+                ref={canvas}
+                tabIndex={0}
+                role="region"
+                aria-label="Design canvas. Arrow keys select frames or pan. Shift and arrows pan, plus and minus zoom, and zero fits."
+                data-dragging={isDragging || undefined}
+                onKeyDown={keyDown}
+                onPointerDown={startDrag}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onClick={(event) => {
+                  if (focused || !pageKey) return;
+                  const click = pageClick.current;
+                  pageClick.current = null;
+                  const label = (
+                    event.target as HTMLElement
+                  ).closest<HTMLElement>("[data-artboard-label]");
+                  const frame =
+                    label?.closest<HTMLElement>("[data-artboard]")?.dataset
+                      .artboard;
+                  if (click?.pending === undefined && !frame) return;
+                  const target = frame ?? click?.pending ?? undefined;
+                  if (
+                    event.detail === 2 &&
+                    !placingThread &&
+                    !threadDraft &&
+                    !event.shiftKey &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.altKey
+                  ) {
+                    const opened = click?.first ?? target;
+                    if (opened) navigate("frame", `${pageKey}/${opened}`);
+                  } else if (!placingThread && !threadDraft) {
+                    pageClick.current = { first: target };
+                    if (!label)
+                      selectOnPage(
+                        target ? `${pageKey}/${target}` : undefined,
+                        event,
+                      );
+                  }
+                }}
+              >
+                {historyView && active && activeKey ? (
+                  comparing ? (
+                    <VariantComparison
+                      frame={active.frame}
+                      selector={activeKey}
+                      variants={graph}
+                      sides={compareCards}
+                      view={{
+                        x: view.x - comparisonCenter.current.x,
+                        y: view.y - comparisonCenter.current.y,
+                        scale: view.scale,
+                      }}
+                      onInspect={focusVariant}
+                      onChange={(index, id) => {
+                        const next: [string, string] = [
+                          compareCards[0].id,
+                          compareCards[1].id,
+                        ];
+                        next[index] = id;
+                        setComparison(next);
+                      }}
+                    />
+                  ) : (
+                    <FrameHistory
+                      frame={active.frame}
+                      selector={activeKey}
+                      graph={graph}
+                      selected={selectedCard?.id}
+                      tabVariant={defaultCard?.id}
+                      view={view}
+                      onFocus={focusVariant}
+                      renderArtwork={(card) => {
+                        const key = `${activeKey}@${card.id}`;
+                        return (
+                          <Preview
+                            page={page}
+                            placement={{ frame: active.frame, x: 0, y: 0 }}
+                            active={selectedCard?.id === card.id}
+                            selected={selectedCard?.id === card.id}
+                            focused
+                            cropNested={false}
+                            variant={card.id}
+                            state={renders[key]}
+                            selectedNested={
+                              selectedCard?.id === card.id && selectedNested
+                                ? [selectedNested]
+                                : []
+                            }
+                            onSelect={() => focusVariant(card.id)}
+                            onState={(state) =>
+                              setRenders((previous) => ({
+                                ...previous,
+                                [key]: state,
+                              }))
+                            }
+                          />
+                        );
+                      }}
+                    />
+                  )
+                ) : page && visiblePositions.length ? (
+                  <div
+                    data-canvas-world
+                    className="absolute top-0 left-0 size-px origin-top-left"
+                    style={
+                      {
+                        transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+                        "--canvas-scale": view.scale,
+                        "--artboard-outline": `${1.5 / view.scale}px`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {connectors && (
+                      <ConnectorLayer
+                        links={connectors}
+                        selected={
+                          selectedKeys.length === 1 ? requestedRoot : undefined
+                        }
+                        scale={view.scale}
+                      />
+                    )}
+                    {visiblePositions.map((position) => {
+                      const base = `${page.projectId}/${page.id}/${position.frame.id}`;
+                      const key =
+                        focused && variant ? `${base}@${variant}` : base;
+                      const nested =
+                        renders[key]?.nested?.filter(({ id }) =>
+                          selectedKeys.includes(`${key}/${id}`),
+                        ) ?? [];
+                      const isActive =
+                        selectedKeys.includes(key) ||
+                        selectedKeys.some((selector) =>
+                          selector.startsWith(`${key}/`),
+                        );
+                      return (
+                        <Preview
+                          key={key}
+                          page={page}
+                          placement={position}
+                          active={isActive}
+                          selected={selectedKeys.includes(key)}
+                          focused={focused}
+                          variant={focused ? variant : undefined}
+                          state={renders[key]}
+                          selectedNested={nested}
+                          onSelect={(event) => {
+                            canvas.current?.focus({ preventScroll: true });
+                            selectOnPage(key, event);
+                          }}
+                          onState={(state) =>
+                            setRenders((previous) => ({
+                              ...previous,
+                              [key]: state,
+                            }))
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid h-full place-items-center text-studio-muted">
+                    {!report
+                      ? "Loading designs…"
+                      : report.status === "error"
+                        ? "Registry unavailable"
+                        : focused
+                          ? "Frame unavailable"
+                          : page
+                            ? "No frames on this page"
+                            : project
+                              ? "No pages in this project"
+                              : "No designs found"}
+                  </div>
+                )}
+                {visiblePins.map(({ thread, point }) => {
+                  return (
+                    <ThreadPin
+                      key={thread.id}
+                      point={{
+                        x: view.x + point.x * view.scale,
+                        y: view.y + point.y * view.scale,
+                      }}
+                      number={threadNumbers.get(thread.id)!}
+                      selected={
+                        thread.id === threadId || thread.id === threadHighlight
+                      }
+                      tabIndex={thread.id === pinTab ? 0 : -1}
+                      onFocus={() => {
+                        setPinCursor(thread.id);
+                        setThreadHighlight(thread.id);
+                      }}
+                      onNavigate={(event) => {
+                        const next = directionalNeighbor(
+                          keyboardPins,
+                          point,
+                          event.key,
+                          (item) => item.point,
+                        );
+                        if (next) {
+                          const button = document.getElementById(
+                            `pin-${next.thread.id}`,
+                          );
+                          button?.focus({ preventScroll: true });
+                        }
+                      }}
+                      id={`pin-${thread.id}`}
+                      resolved={thread.status === "resolved"}
+                      disabled={threadStore.busy || placingThread}
+                      placing={placingThread}
+                      onSelect={() =>
+                        selectThread(
+                          thread.id === threadId ? undefined : thread,
+                        )
+                      }
+                      onDrop={async (x, y) => {
+                        const anchor = anchorAt(x, y);
+                        if (!anchor) return;
+                        const result = await threadStore.save({
+                          action: "reattach",
+                          id: thread.id,
+                          revision: thread.revision,
+                          anchor,
+                        });
+                        if (result && thread.id === threadId)
+                          showSavedThread(result);
+                      }}
+                    />
+                  );
+                })}
+                {threadsOpen &&
+                  threadDraft &&
+                  (() => {
+                    const { point } = describeThread(threadDraft);
+                    if (!point) return null;
+                    return (
+                      <span
+                        aria-hidden="true"
+                        className="studio-thread-pin pointer-events-none"
+                        data-draft=""
+                        style={{
+                          left: view.x + point.x * view.scale,
+                          top: view.y + point.y * view.scale,
+                        }}
+                      >
+                        <Icon name="comment" />
+                      </span>
+                    );
+                  })()}
+              </div>
+            </div>
+          </section>
+        )}
+        {page && !overview && (
+          <nav
+            className={
+              panelClass +
+              " dk-sidebar flex flex-col gap-[22px] overflow-hidden px-2 py-3 max-[660px]:gap-2"
+            }
+            aria-labelledby={
+              showFrames ? "dk-frames-heading" : "dk-threads-title"
+            }
+          >
+            {showFrames && (
+              <div className="max-h-[45%] shrink-0 overflow-auto p-px max-[660px]:max-h-[16dvh]">
+                <SidebarSectionHeading
+                  id="dk-frames-heading"
+                  label="Frames"
+                  controls="dk-frame-list"
+                  expanded={framesOpen}
+                  title={
+                    focused
+                      ? undefined
+                      : "Shift-click or Ctrl/Command-click to select multiple frames"
+                  }
+                  onToggle={() => setFramesOpen((open) => !open)}
+                />
+                <div id="dk-frame-list" data-keyboard-list hidden={!framesOpen}>
+                  <ul className={navigationListClass}>
+                    {focused
+                      ? frameItems("frame", previewKey)
+                      : frameItems("page")}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {pageKey && (
+              <ThreadsPanel
+                key={focused ? activeKey : pageKey}
+                threads={viewThreads}
+                numberOf={(thread) => threadNumbers.get(thread.id) ?? 0}
+                visible={threadsOpen}
+                expanded={expandedThreads}
+                onToggle={toggleThreads}
+                onToggleSection={toggleThreadSection}
+                selected={selectedThread}
+                draft={threadDraft}
+                placing={placingThread}
+                moving={movingThread}
+                store={threadStore}
+                describe={describeThread}
+                reattachOptions={(thread) => {
+                  const { frame } = splitFrameSelector(thread.anchor.selector);
+                  const match = positions.find(
+                    (item) => item.frame.id === frame,
+                  )?.frame;
+                  if (!match) return [];
+                  const base = `${pageKey}/${frame}`;
+                  return (
+                    match.variants?.map(({ id, name }) => ({
+                      selector: `${base}@${id}`,
+                      name,
+                    })) ?? [{ selector: base, name: match.name }]
+                  );
+                }}
+                onDismiss={clearThreadSelection}
+                onSelect={selectThread}
+                onHighlight={setThreadHighlight}
+                onSaved={showSavedThread}
+                viewport={canvas}
+                screenPoint={popupScreenPoint}
+                onPlace={() => {
+                  clearThreadSelection();
+                  setExpandedThreads({ ...expandedThreads, open: true });
+                  setPlacingThread(!placingThread);
+                  if (!placingThread)
+                    canvas.current?.focus({ preventScroll: true });
+                }}
+                onMove={(thread, target) => {
+                  clearThreadSelection();
+                  if (target) navigate("frame", target);
+                  setSelectedThread(thread);
+                  setMovingThread(true);
+                  setPlacingThread(true);
+                  canvas.current?.focus({ preventScroll: true });
+                }}
+                onCancelDraft={cancelThreadPlacement}
               />
             )}
-            {historyView && active && selectedCard && (
-              <div className="dk-history-bar">
-                <strong>
-                  {comparing
-                    ? "Compare variants"
-                    : `Frame history · ${graph.length} ${graph.length === 1 ? "variant" : "variants"}`}
-                </strong>
-                {comparing ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      className="dk-history-action"
-                      onClick={() =>
-                        setComparison([compareCards[1].id, compareCards[0].id])
-                      }
-                    >
-                      Swap sides
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="dk-history-action"
-                      onClick={fitSelection}
-                    >
-                      <Icon name="fit" /> Fit both
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="dk-history-action"
-                      onClick={() => {
-                        historyFocus.current = true;
-                        setComparison(undefined);
-                      }}
-                    >
-                      Back to history
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button
-                      variant="outline"
-                      className="dk-history-action"
-                      onClick={() => inspectVariant(selectedCard.id)}
-                    >
-                      Inspect variant
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="dk-history-action"
-                      disabled={graph.length < 2}
-                      onClick={() => {
-                        const other =
-                          selectedCard.parent ??
-                          graph.find(({ id }) => id !== selectedCard.id)?.id;
-                        if (other) setComparison([selectedCard.id, other]);
-                      }}
-                    >
-                      Compare variants
-                    </Button>
-                    <CopyButton
-                      label="Copy variant link"
-                      hint="Copy direct link to this variant"
-                      text={variantLink(`${activeKey}@${selectedCard.id}`)}
-                    />
-                    {(selectedCard.declaration ?? active.frame.declaration) && (
-                      <a
-                        className="dk-history-action inline-flex items-center gap-1 text-studio-muted hover:text-studio-accent"
-                        href={editorUrl(
-                          (selectedCard.declaration ??
-                            active.frame.declaration)!,
-                        )}
-                      >
-                        <Icon name="editor" /> Open in editor
-                      </a>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            {focused && !historyView && graph.length > 0 && (
-              <div className="dk-history-bar">
-                <Button
-                  variant="outline"
-                  className="dk-history-action"
-                  onClick={returnToHistory}
-                >
-                  Back to history
-                </Button>
-                <strong>
-                  {variantInfo?.name ??
-                    selectedCard?.name ??
-                    active?.frame.name}
-                </strong>
-                {(variant ?? active?.frame.activeVariant) ===
-                  active?.frame.activeVariant && (
-                  <span className="dk-variant-badge">Active</span>
-                )}
-              </div>
-            )}
-            <div
-              className={
-                "absolute bottom-3 left-1/2 z-1 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-solid border-studio-border bg-studio-surface px-1.5 py-0.5 " +
-                (historyView
-                  ? ""
-                  : focused && graph.length
-                    ? "max-[660px]:top-[56px] max-[660px]:bottom-auto"
-                    : "max-[660px]:top-3 max-[660px]:bottom-auto")
+          </nav>
+        )}
+        {!overview &&
+          page &&
+          (active && (!historyView || (selectedCard && !comparing)) ? (
+            <Inspector
+              key={selectedKeys.join(",")}
+              selectors={selectedKeys}
+              selectionReady={selectionReady}
+              frame={
+                variantInfo
+                  ? {
+                      ...active.frame,
+                      name: variantInfo.name,
+                      declaration:
+                        variantInfo.declaration ?? active.frame.declaration,
+                    }
+                  : active.frame
               }
-              aria-label="Canvas controls"
+              nested={selectedNested}
+              state={activeState}
+              exporting={exporting}
+              runExport={runExport}
+              onOpenFrame={
+                !focused && frameKey && selectedKeys.length === 1
+                  ? () => navigate("frame", frameKey)
+                  : undefined
+              }
+              relationships={
+                !focused && selectedKeys.length === 1 && !nestedId ? (
+                  <RelationshipInspector
+                    page={page}
+                    frame={active.frame.id}
+                    onSelect={(id) => {
+                      selectOnPage(`${pageKey}/${id}`, {
+                        shiftKey: false,
+                        metaKey: false,
+                        ctrlKey: false,
+                      });
+                      canvas.current?.focus({ preventScroll: true });
+                    }}
+                  />
+                ) : undefined
+              }
+            />
+          ) : (
+            <aside
+              className={panelClass + " dk-inspector p-3 text-studio-muted"}
+              aria-label="Inspector"
             >
+              {comparing
+                ? "Choose a variant to inspect."
+                : historyView
+                  ? "Select a variant to inspect."
+                  : "Select a frame to inspect."}
+            </aside>
+          ))}
+      </main>
+      <footer className="dk-studio-footer">
+        {!overview && (
+          <>
+            <div className="dk-canvas-hints">
+              {historyView ? (
+                comparing ? (
+                  "Linked zoom and fit"
+                ) : (
+                  "Select a variant to zoom and inspect"
+                )
+              ) : focused ? (
+                "Drag to pan"
+              ) : (
+                <>
+                  <span>Click to zoom</span>
+                  <span>Double-click to open frame</span>
+                </>
+              )}
+            </div>
+            <div className="dk-canvas-controls" aria-label="Canvas controls">
               <Button
                 variant="plain"
                 className={toolbarButtonClass}
@@ -2841,144 +2967,19 @@ function Studio() {
               >
                 <Icon name="fit" />
               </Button>
+              {!focused && active && pageBounds && (
+                <Button
+                  variant="plain"
+                  className={toolbarButtonClass}
+                  onClick={resetPage}
+                >
+                  Fit page
+                </Button>
+              )}
             </div>
           </>
         )}
-        {page && !overview && !historyView && (
-          <nav
-            className={
-              panelClass +
-              " left-3 flex w-[clamp(142px,16vw,210px)] flex-col gap-[22px] overflow-hidden px-2 py-3 max-[660px]:gap-2"
-            }
-            aria-labelledby={
-              showFrames ? "dk-frames-heading" : "dk-threads-title"
-            }
-            ref={frameList}
-          >
-            {showFrames && (
-              <div className="max-h-[45%] shrink-0 overflow-auto p-px max-[660px]:max-h-[16dvh]">
-                <SidebarSectionHeading
-                  id="dk-frames-heading"
-                  label="Frames"
-                  controls="dk-frame-list"
-                  expanded={framesOpen}
-                  title={
-                    focused
-                      ? undefined
-                      : "Shift-click or Ctrl/Command-click to select multiple frames"
-                  }
-                  onToggle={() => setFramesOpen((open) => !open)}
-                />
-                <div id="dk-frame-list" data-keyboard-list hidden={!framesOpen}>
-                  <ul className={navigationListClass}>
-                    {focused
-                      ? frameItems("frame", previewKey)
-                      : frameItems("page")}
-                  </ul>
-                </div>
-              </div>
-            )}
-            {pageKey && (
-              <ThreadsPanel
-                key={focused ? frameKey : pageKey}
-                threads={viewThreads}
-                numberOf={(thread) => threadNumbers.get(thread.id) ?? 0}
-                visible={threadsOpen}
-                expanded={expandedThreads}
-                onToggle={toggleThreads}
-                onToggleSection={toggleThreadSection}
-                selected={selectedThread}
-                draft={threadDraft}
-                placing={placingThread}
-                moving={movingThread}
-                store={threadStore}
-                describe={describeThread}
-                reattachOptions={(thread) => {
-                  const { frame } = splitFrameSelector(thread.anchor.selector);
-                  const match = positions.find(
-                    (item) => item.frame.id === frame,
-                  )?.frame;
-                  if (!match) return [];
-                  const base = `${pageKey}/${frame}`;
-                  return (
-                    match.variants?.map(({ id, name }) => ({
-                      selector: `${base}@${id}`,
-                      name,
-                    })) ?? [{ selector: base, name: match.name }]
-                  );
-                }}
-                onDismiss={clearThreadSelection}
-                onSelect={selectThread}
-                onHighlight={setThreadHighlight}
-                onSaved={showSavedThread}
-                viewport={canvas}
-                sidebar={frameList}
-                inspector={inspector}
-                screenPoint={popupScreenPoint}
-                onPlace={() => {
-                  clearThreadSelection();
-                  setExpandedThreads({ ...expandedThreads, open: true });
-                  setPlacingThread(!placingThread);
-                  if (!placingThread)
-                    canvas.current?.focus({ preventScroll: true });
-                }}
-                onMove={(thread, target) => {
-                  clearThreadSelection();
-                  if (target) navigate("frame", target, false, true);
-                  setSelectedThread(thread);
-                  setMovingThread(true);
-                  setPlacingThread(true);
-                  canvas.current?.focus({ preventScroll: true });
-                }}
-                onCancelDraft={cancelThreadPlacement}
-              />
-            )}
-          </nav>
-        )}
-        {!overview && page && active && !historyView && (
-          <Inspector
-            key={selectedKeys.join(",")}
-            panelRef={inspector}
-            selectors={selectedKeys}
-            selectionReady={selectionReady}
-            frame={
-              variantInfo
-                ? {
-                    ...active.frame,
-                    name: variantInfo.name,
-                    declaration:
-                      variantInfo.declaration ?? active.frame.declaration,
-                  }
-                : active.frame
-            }
-            nested={selectedNested}
-            state={activeState}
-            exporting={exporting}
-            runExport={runExport}
-            onOpenFrame={
-              !focused && frameKey && selectedKeys.length === 1
-                ? () => navigate("frame", frameKey)
-                : undefined
-            }
-            relationships={
-              !focused && selectedKeys.length === 1 && !nestedId ? (
-                <RelationshipInspector
-                  page={page}
-                  frame={active.frame.id}
-                  onSelect={(id) => {
-                    selectOnPage(`${pageKey}/${id}`, {
-                      shiftKey: false,
-                      metaKey: false,
-                      ctrlKey: false,
-                    });
-                    canvas.current?.focus({ preventScroll: true });
-                  }}
-                />
-              ) : undefined
-            }
-          />
-        )}
-      </main>
+      </footer>
     </div>
   );
 }

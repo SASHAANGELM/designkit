@@ -290,3 +290,17 @@ Before public release, choose and verify distinct registry names, confirm the co
 
 - Bumped the SDK, initializer, CLI, and starter SDK pin to 0.5.0 for frame relationships. The npm registry listed 0.4.0 as latest and returned 404 for 0.5.0 for both package names during preparation.
 - On macOS arm64, `pnpm install --frozen-lockfile` and `pnpm release:prepare` passed. Preparation ran lint, a clean build, typecheck, Chromium setup, and all 87 tests. Installed both tarballs offline and used the packed initializer to create a fresh workspace. The starter passed typecheck and design validation and exported an inspected 2160 × 2160 PNG. The packed CLI also discovered all six Northstar relationships in `list --json`, passed `check`, and exported an inspected 560 × 280 dashboard PNG.
+
+## Unified Studio frame canvas
+
+- Fit the full page on entry in Flow and Grid. In either layout, a single artboard click fits the frame with the shared camera transition. A double-click opens Frame view and keeps the first click's target as the artboard moves.
+- Frame view fits the complete variant graph, including single-variant frames. Graph placement, previews, connectors, and thread pins use the artboards' native dimensions. Selecting an exact variant moves the same camera and opens the inspector. Exact links and nested selectors remain valid. The side-by-side comparison retains its own linked zoom.
+- Docked the sidebars between the header and footer. Narrow workspaces move the sidebars below the canvas. The footer includes the zoom and fit controls. Updated the Studio, Studio Variants, and Studio Relationships reference frames in the sibling `my-designs` workspace.
+- On macOS arm64, ran `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` successfully. All 87 tests passed, including Chromium coverage for Flow and Grid clicks, animated double-click navigation, one and multiple variants, portrait aspect ratio, direct links, inspection, comparisons, and exact-variant pins.
+- Ran `npm run typecheck` in `my-designs` and `designkit check --json` with the built CLI in a temporary copy. Exported both exact `mmmacaron_cv/macarons/flavor-poster` variants and verified 1080 × 1440 PNG dimensions. Exported all nine Studio Variants frames, both Studio Relationships frames, and the Studio page and focused-frame references at 1440 × 900. Inspected the portrait export, reference PNGs, and Chromium screenshots of the portrait overview and inspector at desktop and mobile sizes.
+
+## npm 0.6.0 release preparation
+
+- Bumped the SDK, initializer, CLI, and starter SDK pin to 0.6.0 for the unified Studio canvas. npm listed 0.5.0 as latest and returned 404 for both exact 0.6.0 versions. The `my-designs` reference workspace still pins the published 0.5.0 SDK.
+- On macOS arm64, `pnpm install --frozen-lockfile` and `pnpm release:prepare` passed. The release script ran lint, a clean build, typecheck, Chromium setup, and all 87 tests. Verified the manifests in both archives and ran `npm publish --dry-run --access public` for each archive.
+- Installed both tarballs in a temporary directory and ran the packed initializer with samples. The generated workspace passed setup, typecheck, list, and check. Exported `field-notes/social/launch` at 2×, confirmed the 2160 × 2160 dimensions, and inspected the PNG.

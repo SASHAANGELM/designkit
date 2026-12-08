@@ -86,8 +86,8 @@ Build and verify these slices in order. Studio reads design source and stores fe
 
 ### 3. Studio history and comparison
 
-- Show the variant count beside the frame name on the page canvas and display the active artwork. In focused view, show the complete parent-child graph with a clear active marker. Lay out parents to the left and children to the right, with sibling branches stacked vertically. Load artwork previews as needed.
-- Move between cards with directional arrows and use Enter to inspect a variant. Give each variant a direct link. Restore focus to its card when inspection closes. Browsing history keeps the source's active pointer intact. Offer an open-in-editor action for changing it.
+- Show the variant count beside the frame name on the page canvas and display the active artwork. Open one Frame canvas with the complete parent-child graph and a clear active marker, including when a frame declares one variant. Give previews their native aspect ratio. Lay out parents to the left and children to the right, with sibling branches stacked vertically. Load artwork previews as needed.
+- Click a variant, or use directional arrows and Enter, to fit it and show its docked inspector on the same canvas. Give each variant a direct link and provide a fit control for the whole graph. Browsing history keeps the source's active pointer intact. Offer an open-in-editor action for changing it.
 - Compare any two variants side by side. Default to the selected variant and its parent when one exists. Use the shared canvas transition for navigation and fitting.
 - Gate. Chromium verifies the active page preview, sibling branches, keyboard traversal, direct links, and comparing two historical variants.
 
