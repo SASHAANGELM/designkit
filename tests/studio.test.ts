@@ -2403,3 +2403,211 @@ test("uses one keyboard stop per thread list and returns conversation focus", as
     }
   });
 });
+
+test("opens related frames in Flow and preserves Grid placement, pins, and exports", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const root = "northstar/product";
+    const entry = join(project, "src/designkit.root.tsx");
+    const source = await readFile(
+      join(project, "src/relationships.example.tsx"),
+      "utf8",
+    );
+    await writeFile(entry, source);
+    const flowPin = await saveThread(project, {
+      action: "create",
+      anchor: { kind: "page", selector: root, x: 660, y: 420, layout: "flow" },
+      text: "Flow gap",
+    });
+    const gridPin = await saveThread(project, {
+      action: "create",
+      anchor: { kind: "page", selector: root, x: 660, y: 420 },
+      text: "Grid gap",
+    });
+    const framePin = await saveThread(project, {
+      action: "create",
+      anchor: {
+        kind: "frame",
+        selector: root + "/login",
+        x: 35,
+        y: 60,
+        width: 560,
+        height: 280,
+      },
+      text: "Login artwork",
+    });
+
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: "reduce",
+      });
+      await page.goto(origin + "/?view=page&frame=" + root);
+      const canvas = page.getByRole("region", { name: /^Design canvas/ });
+      const modes = page.getByRole("group", { name: "Page layout" });
+      const flow = modes.getByRole("button", { name: "Flow" });
+      const grid = modes.getByRole("button", { name: "Grid" });
+      const threads = page.getByRole("region", { name: "Threads" });
+      const links = page.locator("[data-connectors] g");
+      const selector = () => new URL(page.url()).searchParams.get("frame");
+      const board = (id: string) => page.locator(`[data-artboard="${id}"]`);
+      const inspector = page.getByRole("complementary", { name: "Inspector" });
+      const login = board("login");
+      const position = () =>
+        login.evaluate((node) => ({
+          left: node.style.left,
+          top: node.style.top,
+        }));
+      await expect.poll(() => flow.getAttribute("aria-pressed")).toBe("true");
+      await expect.poll(() => links.count()).toBe(6);
+      expect(await links.filter({ has: page.locator("path") }).count()).toBe(5);
+      expect(
+        await links.locator("..").first().getAttribute("aria-hidden"),
+      ).toBe("true");
+      const flowPosition = await position();
+      expect(flowPosition.left).toBe("0px");
+      const flowPinLocator = page.locator("#pin-" + flowPin.id);
+      const gridPinLocator = page.locator("#pin-" + gridPin.id);
+      const framePinLocator = page.locator("#pin-" + framePin.id);
+      expect(await flowPinLocator.count()).toBe(1);
+      expect(await gridPinLocator.count()).toBe(0);
+
+      const assertFramePinAlignment = async () => {
+        const box = (await login.boundingBox())!;
+        const pin = (await framePinLocator.boundingBox())!;
+        expect(pin.x + 2).toBeCloseTo(box.x + (35 * box.width) / 560, 0);
+        expect(pin.y + pin.height - 2).toBeCloseTo(
+          box.y + (60 * box.height) / 280,
+          0,
+        );
+      };
+      await assertFramePinAlignment();
+
+      await threads.getByRole("button", { name: /Grid gap/ }).click();
+      await expect.poll(() => grid.getAttribute("aria-pressed")).toBe("true");
+      expect(await links.count()).toBe(0);
+      expect(await position()).toEqual({ left: "1100px", top: "640px" });
+      expect(await flowPinLocator.count()).toBe(0);
+      await gridPinLocator.waitFor();
+      await assertFramePinAlignment();
+
+      await threads.getByRole("button", { name: /Flow gap/ }).click();
+      await expect.poll(() => flow.getAttribute("aria-pressed")).toBe("true");
+      expect(await position()).toEqual(flowPosition);
+      const transform = () =>
+        page
+          .locator("[data-canvas-world]")
+          .evaluate((node) => node.style.transform);
+      const beforeZoom = await transform();
+      await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+      expect(await transform()).not.toBe(beforeZoom);
+      await assertFramePinAlignment();
+      const beforePan = await transform();
+      await canvas.press("Shift+ArrowRight");
+      expect(await transform()).not.toBe(beforePan);
+      await assertFramePinAlignment();
+
+      const frames = page.locator("#dk-frame-list");
+      await frames
+        .getByRole("button", { name: "Dashboard", exact: true })
+        .click();
+      expect(
+        await inspector
+          .getByRole("list", { name: "Leads to" })
+          .getByRole("button")
+          .count(),
+      ).toBe(4);
+      expect(
+        await page.locator('[data-connectors] [data-related="true"]').count(),
+      ).toBe(5);
+      await inspector
+        .getByRole("button", { name: "Show relationship source" })
+        .click();
+      const relationshipSource = inspector.locator("#dk-relationship-source");
+      await relationshipSource.waitFor();
+      expect(await relationshipSource.textContent()).toMatch(
+        /^src\/designkit\.root\.tsx:\d+:\d+$/,
+      );
+      await inspector
+        .getByRole("button", { name: "Login", exact: true })
+        .click();
+      expect(selector()).toBe(root + "/login");
+      await canvas.press("ArrowRight");
+      expect(selector()).toBe(root + "/dashboard");
+      await canvas.press("Enter");
+      await page.getByText("Frame history · 1 variant").waitFor();
+      expect(await modes.count()).toBe(0);
+      expect(await links.count()).toBe(0);
+
+      await page.goto(origin + "/?view=page&frame=" + root);
+      await frames
+        .getByRole("button", { name: "Dashboard", exact: true })
+        .click();
+      const rightmost = (await board("overview").boundingBox())!;
+      const inspectorBox = (await inspector.boundingBox())!;
+      expect(rightmost.x + rightmost.width).toBeLessThan(inspectorBox.x);
+      await grid.click();
+      await page.reload();
+      await expect.poll(() => grid.getAttribute("aria-pressed")).toBe("true");
+      await frames
+        .getByRole("button", { name: "Login · SSO", exact: true })
+        .click();
+      await inspector
+        .getByRole("list", { name: "Siblings" })
+        .getByRole("button", { name: "Login" })
+        .click();
+      expect(selector()).toBe(root + "/login");
+      await flow.click();
+      await expect.poll(() => links.count()).toBe(6);
+      await writeFile(
+        entry,
+        source.replace(
+          '{ kind: "sibling", from: "login", to: "login-sso" },',
+          '{ kind: "flow", from: "login-sso", to: "dashboard" },',
+        ),
+      );
+      await expect
+        .poll(async () => ({
+          links: await links.count(),
+          siblings: await page
+            .locator('[data-connectors] [data-kind="sibling"]')
+            .count(),
+        }))
+        .toEqual({ links: 6, siblings: 0 });
+
+      const target = root + "/dashboard";
+      await frames
+        .getByRole("button", { name: "Dashboard", exact: true })
+        .click();
+      const [studio] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.url() === origin + "/api/export",
+        ),
+        inspector
+          .getByRole("button", { name: "Export selected", exact: true })
+          .click(),
+      ]);
+      expect(studio.ok()).toBe(true);
+      const image = join(project, "output", target + ".png");
+      const pixels = await readFile(image);
+      expect(pixels.readUInt32BE(16)).toBe(560);
+      expect(pixels.readUInt32BE(20)).toBe(280);
+      const cli = await execFile(
+        process.execPath,
+        [
+          join(sdk, "dist/cli.js"),
+          "export",
+          "--frame",
+          target,
+          "--force",
+          "--json",
+        ],
+        { cwd: project },
+      );
+      expect(JSON.parse(cli.stdout).ok).toBe(true);
+      expect(await readFile(image)).toEqual(pixels);
+    } finally {
+      await browser.close();
+    }
+  });
+}, 30_000);

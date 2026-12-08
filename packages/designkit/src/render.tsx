@@ -2,9 +2,16 @@ import { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import loadEntry, { source } from "virtual:designkit-registry";
 import { CatalogContext } from "./catalog.js";
+import type { PageRelationshipEntry } from "./catalog.js";
+import type { FrameRelationship } from "./definitions.js";
 import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
 import { inspectNested } from "./nested.js";
-import type { FrameInfo, RegistryReport, RootInfo } from "./render-types.js";
+import type {
+  FrameInfo,
+  PageInfo,
+  RegistryReport,
+  RootInfo,
+} from "./render-types.js";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 window.designkitRender = { status: "loading" };
@@ -111,38 +118,92 @@ function readCatalog(): RegistryReport {
     "",
   ).map(({ metadata: project, element }) => ({
     ...project,
-    pages: collect<Named>(
-      element,
-      "data-designkit-page",
-      "page",
-      project.id + "/",
-    ).map(({ metadata: page, element }) => ({
-      ...page,
-      projectId: project.id,
-      source,
-      frames: collect<RootInfo>(
-        element,
-        "data-designkit-artboard",
-        "frame",
-        `${project.id}/${page.id}/`,
-      ).flatMap(({ metadata }) => {
-        const { historyError, ...frame } = metadata as RootInfo & {
-          historyError?: string;
-        };
-        if (!historyError) return [frame];
-        const selector = `${project.id}/${page.id}/${frame.id}`;
-        errors.push({
-          code: "INVALID_VARIANTS",
-          message: `${selector}: ${historyError}`,
-          selector,
-          source: frame.declaration?.file ?? source,
-          declaration: frame.declaration,
+    pages: collect<
+      Named & {
+        declaration?: PageInfo["declaration"];
+        relationships?: PageRelationshipEntry[];
+      }
+    >(element, "data-designkit-page", "page", project.id + "/").map(
+      ({ metadata: { relationships, ...page }, element }) => {
+        const pageSelector = `${project.id}/${page.id}`;
+        const frames = collect<RootInfo>(
+          element,
+          "data-designkit-artboard",
+          "frame",
+          `${pageSelector}/`,
+        ).flatMap(({ metadata }) => {
+          const { historyError, ...frame } = metadata as RootInfo & {
+            historyError?: string;
+          };
+          if (!historyError) return [frame];
+          const selector = `${pageSelector}/${frame.id}`;
+          errors.push({
+            code: "INVALID_VARIANTS",
+            message: `${selector}: ${historyError}`,
+            selector,
+            source: frame.declaration?.file ?? source,
+            declaration: frame.declaration,
+          });
+          return [];
         });
-        return [];
-      }),
-    })),
+        return {
+          ...page,
+          projectId: project.id,
+          source,
+          frames,
+          ...(relationships && {
+            relationships: validateRelationships(
+              relationships,
+              frames,
+              (index, message) => {
+                errors.push({
+                  code: "INVALID_FRAME_RELATIONSHIP",
+                  message: `${pageSelector} relationship ${index + 1}: ${message}`,
+                  selector: pageSelector,
+                  source: page.declaration?.file ?? source,
+                  declaration: page.declaration,
+                });
+              },
+            ),
+          }),
+        };
+      },
+    ),
   }));
   return { projects, errors };
+}
+
+function validateRelationships(
+  entries: PageRelationshipEntry[],
+  frames: RootInfo[],
+  report: (index: number, message: string) => void,
+): FrameRelationship[] {
+  const ids = new Set(frames.map(({ id }) => id));
+  const seen = new Set<string>();
+  return entries.flatMap((entry, index) => {
+    if ("error" in entry) {
+      report(index, entry.error);
+      return [];
+    }
+    const { kind, from, to } = entry;
+    const pair = kind === "sibling" ? [from, to].sort() : [from, to];
+    const key = [kind, ...pair].join("/");
+    const unknown = [from, to].find((id) => !ids.has(id));
+    const error =
+      unknown !== undefined
+        ? `Unknown top-level frame "${unknown}".`
+        : from === to
+          ? "A frame cannot link to itself."
+          : seen.has(key)
+            ? "Duplicate relationship."
+            : undefined;
+    if (error) {
+      report(index, `${kind} "${from}" to "${to}". ${error}`);
+      return [];
+    }
+    seen.add(key);
+    return [entry];
+  });
 }
 
 function Discovery() {

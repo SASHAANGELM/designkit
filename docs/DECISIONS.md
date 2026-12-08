@@ -278,3 +278,15 @@ Before public release, choose and verify distinct registry names, confirm the co
 
 - Standalone Studio is a post-MVP follow-up. One window hosts the existing Studio view, with a persistent local repository picker and a worker for the active folder. This replaces the earlier proposal to open a separate window and keep a worker for each open folder. Returning to a repository starts its Studio with the current files on disk. [Desktop plan](DESKTOP.md)
 - The first local package targets macOS arm64. Bundled runtime and export browser behavior have a packaged smoke-test gate before the repository picker is built. Public distribution and additional platform claims each have their own verification gate. [Desktop tasks](tasks/DESKTOP.md)
+
+## Frame relationships in Studio
+
+- The optional `Page.relationships` prop carries local frame IDs through catalog discovery. Validation reports malformed or unresolved links against the page declaration. Studio draws valid links and keeps the artboards available. The connector layer uses standard SVG in the Studio shell. Artboard previews and exports still use the shared render route.
+- Grid honors authored frame coordinates. Flow derives columns from directed links, groups siblings, and routes return links outside the artboards. Studio remembers each page’s Grid choice in the current browser tab. Selecting a frame from the fitted overview makes room for the inspector while keeping the graph visible.
+- Page pins use layout-specific coordinates. An optional `layout: "flow"` field preserves the coordinate system for new Flow pins. Existing page pins still open in Grid. Older releases skip the newer Flow page-pin records because their thread schema rejects additional fields. Frame pins use artboard coordinates in both layouts. [Frame relationships plan](FRAME_RELATIONSHIPS.md)
+- On macOS arm64 with Node 26.12.0, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and all 87 tests from `pnpm test` passed. The first full test run hit the default five-second timeout for the new two-command CLI test under parallel load. The final run used a 30-second timeout for that test. Verified the flow and inspector at 1440 px and 390 px. Exported `northstar/product/dashboard` through Studio and `designkit export --frame northstar/product/dashboard --force --json`, confirmed byte-for-byte parity, and visually inspected the 560 × 280 PNG.
+
+## npm 0.5.0 release preparation
+
+- Bumped the SDK, initializer, CLI, and starter SDK pin to 0.5.0 for frame relationships. The npm registry listed 0.4.0 as latest and returned 404 for 0.5.0 for both package names during preparation.
+- On macOS arm64, `pnpm install --frozen-lockfile` and `pnpm release:prepare` passed. Preparation ran lint, a clean build, typecheck, Chromium setup, and all 87 tests. Installed both tarballs offline and used the packed initializer to create a fresh workspace. The starter passed typecheck and design validation and exported an inspected 2160 × 2160 PNG. The packed CLI also discovered all six Northstar relationships in `list --json`, passed `check`, and exported an inspected 560 × 280 dashboard PNG.

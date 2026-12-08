@@ -19,9 +19,19 @@ type IconName =
   | "openFrame"
   | "editor"
   | "search"
-  | "history";
+  | "history"
+  | "flow"
+  | "grid"
+  | "leadsFrom"
+  | "leadsTo"
+  | "sibling";
 
 const icons: Record<IconName, ReactNode> = {
+  flow: <path d="M2 8h4v4H2zM14 3h4v4h-4zM14 13h4v4h-4zM6 10h4m4-5h-4v10h4" />,
+  grid: <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />,
+  leadsTo: <path d="M3 10h14m-5-4 5 4-5 4" />,
+  leadsFrom: <path d="M17 10H3m5-4-5 4 5 4" />,
+  sibling: <path d="M2 10h3m3.5 0h3m3.5 0h3" />,
   search: (
     <>
       <circle cx="8.5" cy="8.5" r="5.5" />

@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
-import { namedSchema } from "./definitions.js";
+import { frameRelationshipSchema, namedSchema } from "./definitions.js";
+import type { FrameRelationship } from "./definitions.js";
+import type { FrameSource } from "./render-types.js";
 
 type Runtime = {
   selection?: {
@@ -23,7 +25,28 @@ export interface ProjectProps extends RootProps {
   name: string;
 }
 
-export type PageProps = ProjectProps;
+export interface PageProps extends ProjectProps {
+  relationships?: readonly FrameRelationship[];
+}
+
+export type PageRelationshipEntry = FrameRelationship | { error: string };
+
+function relationshipEntries(input: unknown): PageRelationshipEntry[] {
+  if (!Array.isArray(input))
+    return [{ error: "Expected a relationships array." }];
+  return Array.from(input, (entry) => {
+    const parsed = frameRelationshipSchema.safeParse(entry);
+    if (parsed.success) return parsed.data;
+    return {
+      error: parsed.error.issues
+        .map(
+          ({ path, message }) =>
+            `${path.length ? `${path.join(".")}: ` : ""}${message}`,
+        )
+        .join(". "),
+    };
+  });
+}
 
 export function Root({ children }: RootProps) {
   const runtime = useContext(CatalogContext);
@@ -61,19 +84,31 @@ export function Project({ children, ...props }: ProjectProps) {
   );
 }
 
-export function Page({ children, ...props }: PageProps) {
+export function Page({ children, relationships, ...props }: PageProps) {
   const runtime = useContext(CatalogContext);
   if (!runtime || runtime.scope !== "project") {
     throw new Error("Place <Page> inside <Project>.");
   }
   const page = namedSchema.parse(props);
+  const declaration = (props as { __designkitSource?: FrameSource })
+    .__designkitSource;
   if (runtime.selection && runtime.selection.page !== page.id) return null;
   return (
     <CatalogContext.Provider value={{ ...runtime, scope: "page" }}>
       {runtime.selection ? (
         children
       ) : (
-        <div data-designkit-page={JSON.stringify(page)}>{children}</div>
+        <div
+          data-designkit-page={JSON.stringify({
+            ...page,
+            ...(relationships !== undefined && {
+              relationships: relationshipEntries(relationships),
+              declaration,
+            }),
+          })}
+        >
+          {children}
+        </div>
       )}
     </CatalogContext.Provider>
   );

@@ -41,6 +41,7 @@ const anchor = z.discriminatedUnion("kind", [
     kind: z.literal("page"),
     selector: selector(1, 1),
     ...position,
+    layout: z.literal("flow").optional(),
   }),
   z
     .strictObject({

@@ -65,7 +65,7 @@ let parserError = "";
 program
   .name("designkit")
   .description("Render React designs locally")
-  .version("0.4.0")
+  .version("0.5.0")
   .exitOverride()
   .configureOutput({
     writeErr: (message) => {

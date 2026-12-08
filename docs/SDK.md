@@ -97,6 +97,33 @@ An unqualified selector such as `field-notes/social/launch` or `field-notes/soci
 
 Keep shared components, CSS, and assets stable or isolate changes to preserve older appearances. To delete a variant when requested, reparent or remove its descendants and choose another active variant if needed. Studio keeps conversations that were attached to a removed variant available for manual reattachment.
 
+## Connect frames on a page
+
+Set `relationships` on `<Page>` with top-level frame IDs from that page.
+
+```tsx
+<Page
+  id="product"
+  name="Product flows"
+  relationships={[
+    { kind: "flow", from: "login", to: "dashboard" },
+    { kind: "flow", from: "dashboard", to: "settings" },
+    { kind: "sibling", from: "login", to: "login-sso" },
+  ]}
+>
+  <Frame id="login" name="Login" width={560} height={280} />
+  <Frame id="login-sso" name="Login · SSO" width={560} height={280} />
+  <Frame id="dashboard" name="Dashboard" width={560} height={280} />
+  <Frame id="settings" name="Settings" width={560} height={280} />
+</Page>
+```
+
+Studio opens the page in **Flow**, with arrows for directed links and dashed lines for siblings. Return links may form cycles. Siblings sit next to each other and each has its own frame selector, export, and optional variant history. Use `<Variant>` when revisions belong inside a single frame. **Grid** uses the regular page layout and honors authored `x` and `y` coordinates. Select a frame and use **Relationships** in the inspector to find and reveal connected frames. Add or remove relationships in source.
+
+Frame pins follow their frames in either layout. Canvas pins open in the layout where they were placed. If all relationships are removed, move a Flow page pin from **Unattached** to reattach its thread.
+
+`list --json` includes relationships on pages that declare them. `check` reports malformed links, duplicates, self-links, and references to unavailable frames. Endpoints use frame IDs. Nested frames, variant selectors, and links across pages are outside this API. Relationships affect the Studio canvas and stay outside exported artwork. See the [Northstar example](../examples/basic/src/relationships.example.tsx) for a branch with four destinations.
+
 ## Configure a project
 
 Optionally add `designkit.config.ts` with a default-exported object. All paths are relative to the project root. Restart Studio after changing this file.

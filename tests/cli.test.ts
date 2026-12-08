@@ -38,6 +38,54 @@ function invoke(...args: string[]) {
   return invokeWithEnvironment(process.env, ...args);
 }
 
+test("discovers page relationships and diagnoses invalid endpoints without dropping artwork", async () => {
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
+  const source = await readFile(
+    join(project, "src/relationships.example.tsx"),
+    "utf8",
+  );
+  const entry = join(project, "src/designkit.root.tsx");
+  await writeFile(entry, source);
+  const listed = await invoke("list");
+  expect(listed.code).toBe(0);
+  const [product, archive] = listed.report.projects[0].pages;
+  expect(product.relationships).toHaveLength(6);
+  expect(product.declaration.file).toBe("src/designkit.root.tsx");
+  expect(archive).not.toHaveProperty("relationships");
+
+  await writeFile(
+    entry,
+    source.replace(
+      '{ kind: "sibling", from: "login", to: "login-sso" },',
+      `$&
+    { kind: "sibling", from: "login-sso", to: "login" },
+    { kind: "flow", from: "dashboard", to: "login" },
+    { kind: "flow", from: "login", to: "removed" },
+    { kind: "flow", from: "login", to: "login" },
+    { kind: "flow", from: "login", to: "dashboard@original" },
+    { kind: "flow", from: "login", to: "overview/nested" },
+    { kind: "flow", from: "login", to: "archive" },
+    { kind: "flow", from: "login", to: "dashboard" },`,
+    ),
+  );
+  const checked = await invoke("check");
+  expect(checked.code).toBe(1);
+  expect(checked.report.errors).toHaveLength(7);
+  for (const diagnostic of checked.report.errors) {
+    expect(diagnostic).toMatchObject({
+      code: "INVALID_FRAME_RELATIONSHIP",
+      selector: "northstar/product",
+      source: "src/designkit.root.tsx",
+    });
+  }
+  expect(checked.report.projects[0].pages[0].frames).toHaveLength(7);
+  expect(checked.report.projects[0].pages[0].relationships).toContainEqual({
+    kind: "flow",
+    from: "dashboard",
+    to: "login",
+  });
+}, 30_000);
+
 async function invokeWithEnvironment(
   env: NodeJS.ProcessEnv,
   ...args: string[]

@@ -39,6 +39,14 @@ export const namedSchema = z.object({
   name: z.string().min(1),
 });
 
+export const frameRelationshipSchema = z.strictObject({
+  kind: z.enum(["flow", "sibling"]),
+  from: idSchema,
+  to: idSchema,
+});
+
+export type FrameRelationship = z.infer<typeof frameRelationshipSchema>;
+
 export const frameSchema = namedSchema.extend({
   width: z.number().int().positive(),
   height: z.number().int().positive(),

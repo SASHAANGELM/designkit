@@ -18,7 +18,7 @@ export type AgentLauncherStatus = {
 };
 
 export type ThreadAnchor =
-  | { kind: "page"; selector: string; x: number; y: number }
+  | { kind: "page"; selector: string; x: number; y: number; layout?: "flow" }
   | {
       kind: "frame";
       selector: string;

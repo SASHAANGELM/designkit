@@ -5,6 +5,7 @@
 @source "./studio-threads.tsx";
 @source "./studio-history.tsx";
 @source "./studio-search.tsx";
+@source "./studio-relationships.tsx";
 @source "./studio-ui";
 
 @theme {
@@ -416,5 +417,172 @@
   .dk-search-result .dk-variant-badge {
     grid-column: 3;
     grid-row: 1;
+  }
+}
+
+.dk-layout-bar {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: calc(clamp(142px, 16vw, 210px) + 32px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  user-select: none;
+}
+
+.dk-layout-options,
+.dk-relationship-legend {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--color-studio-border);
+  border-radius: 8px;
+  background: var(--color-studio-panel);
+  font-size: 12px;
+}
+
+.dk-layout-options button[data-variant="plain"] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-studio-muted);
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+
+.dk-layout-options button[aria-pressed="true"],
+.dk-layout-options button:enabled:hover {
+  color: var(--color-studio-foreground);
+  background: var(--color-studio-accent-surface);
+}
+
+.dk-relationship-legend {
+  gap: 10px;
+  padding: 5px 9px;
+  color: var(--color-studio-muted);
+  font-size: 11px;
+}
+
+.dk-relationship-legend span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.dk-relationship-legend svg,
+.dk-relationship-inspector button > svg:first-child {
+  color: var(--color-studio-accent);
+}
+
+.dk-relationship-legend span:last-child svg,
+.dk-relationship-inspector [data-kind="sibling"] > svg:first-child {
+  color: var(--color-studio-stale);
+}
+
+.dk-connectors {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  color: var(--color-studio-accent);
+}
+
+.dk-connectors polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: calc(1.5px / var(--canvas-scale));
+  stroke-linejoin: round;
+}
+
+.dk-connectors path {
+  fill: currentColor;
+}
+
+.dk-connectors [data-kind="sibling"] {
+  color: var(--color-studio-stale);
+}
+
+.dk-connectors [data-kind="sibling"] polyline {
+  stroke-dasharray: calc(4px / var(--canvas-scale));
+}
+
+.dk-connectors [data-related="false"] {
+  color: color-mix(
+    in srgb,
+    var(--color-studio-accent) 55%,
+    var(--color-studio-canvas)
+  );
+}
+
+.dk-connectors [data-kind="sibling"][data-related="false"] {
+  color: color-mix(
+    in srgb,
+    var(--color-studio-stale) 55%,
+    var(--color-studio-canvas)
+  );
+}
+
+.dk-relationship-inspector {
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--color-studio-border);
+  font-size: 12px;
+}
+
+.dk-relationship-inspector > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dk-relationship-inspector h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.dk-relationship-inspector code {
+  color: var(--color-studio-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.dk-relationship-group p {
+  color: var(--color-studio-muted);
+  margin: 7px 0 3px;
+}
+
+.dk-relationship-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dk-relationship-group button[data-variant="plain"] {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 3px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+}
+
+.dk-relationship-group button:hover {
+  background: var(--color-studio-accent-surface);
+}
+
+.dk-relationship-group svg:last-child {
+  transform: rotate(-90deg);
+  color: var(--color-studio-muted);
+}
+
+@media (max-width: 660px) {
+  .dk-layout-bar {
+    top: 50px;
+    left: 50%;
+    transform: translateX(-50%);
   }
 }

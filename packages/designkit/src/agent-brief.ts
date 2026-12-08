@@ -14,6 +14,7 @@ function describeThread(
     `Thread ${id}`,
     `${anchor.kind === "frame" ? "Frame" : "Page"}: ${anchor.selector}`,
     `Pin: (${anchor.x}, ${anchor.y}) CSS px from the ${anchor.kind} origin`,
+    anchor.kind === "page" && anchor.layout === "flow" && "Page layout: Flow",
     anchor.kind === "frame" &&
       `Frame at capture: ${anchor.width} × ${anchor.height} CSS px`,
     source && `Source: ${source}`,

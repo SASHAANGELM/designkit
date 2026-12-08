@@ -22,6 +22,12 @@ pnpm release:publish
 
 Publication checks the exact version in the current package manifests and skips each package already available on npm. It uploads missing versions from the prepared archives and waits for the SDK to become available before uploading the initializer. Complete any npm two-factor prompts in the terminal. If an accepted upload is still pending when the command times out, check its npm status and rerun the same command. [npm publish-time scanning](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
 
+## 0.5.0 highlights
+
+- Declare `relationships` on a page to arrange its frames by navigation links and sibling connections in Studio. Switch between Flow and Grid and jump to related frames from the inspector. [Frame relationships guide](SDK.md#connect-frames-on-a-page)
+- `list --json` includes declared relationships, and `check` reports invalid links with the page source location when available.
+- Page pins reopen in the layout where they were placed. Earlier Studio versions omit page pins created in Flow because their thread schema predates the layout field.
+
 ## 0.3.1 highlights
 
 - Studio adds collapsible Frames and Threads sections, a nested-frame list in focused view, and compact inspector actions. Collapsing Threads hides its canvas pins.

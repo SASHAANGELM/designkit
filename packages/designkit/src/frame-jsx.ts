@@ -1,6 +1,7 @@
 import { jsxDEV as reactJsxDEV } from "react/jsx-dev-runtime";
 import { workspaceRoot } from "virtual:designkit-registry";
 import { Frame } from "./primitives.js";
+import { Page } from "./catalog.js";
 
 import { Variant } from "./variants.js";
 
@@ -15,7 +16,7 @@ export const jsxDEV: typeof reactJsxDEV = (
   self,
 ) => {
   if (
-    (type === Frame || type === Variant) &&
+    (type === Frame || type === Variant || type === Page) &&
     source?.fileName &&
     source.lineNumber &&
     source.columnNumber

@@ -35,6 +35,14 @@ import {
   historyLayout,
 } from "./studio-history.js";
 import { directionalNeighbor, rowNeighbor } from "./studio-navigation.js";
+import { gridPlacements, layoutFlow } from "./studio-flow-layout.js";
+import type { Bounds, Placement } from "./studio-flow-layout.js";
+import {
+  ConnectorLayer,
+  LayoutControl,
+  RelationshipInspector,
+} from "./studio-relationships.js";
+import type { PageLayout } from "./studio-relationships.js";
 import { Button } from "./studio-ui/button.js";
 import { Icon } from "./studio-ui/icon.js";
 import { NativeSelect } from "./studio-ui/native-select.js";
@@ -56,9 +64,8 @@ import "./studio.css";
 
 type Point = { x: number; y: number };
 type View = Point & { scale: number };
-type Placement = Point & { frame: RootInfo };
-type Bounds = Point & { width: number; height: number };
 type Destination = "home" | "project" | "page" | "frame";
+const gridPagesKey = "designkit.grid-pages";
 
 function NavigationButton({
   kind,
@@ -320,33 +327,6 @@ function useFrameState(
   }, [enabled, ref]);
 }
 
-function placements(frames: RootInfo[]): Placement[] {
-  const gap = 96;
-  const columns = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(frames.length))));
-  const widths = Array.from({ length: columns }, (_, column) =>
-    Math.max(
-      0,
-      ...frames
-        .filter((_, i) => i % columns === column)
-        .map((frame) => frame.width),
-    ),
-  );
-  let y = 0;
-  let rowHeight = 0;
-  return frames.map((frame, i) => {
-    const column = i % columns;
-    if (!column && i) {
-      y += rowHeight + gap;
-      rowHeight = 0;
-    }
-    rowHeight = Math.max(rowHeight, frame.height);
-    const x = widths
-      .slice(0, column)
-      .reduce((sum, width) => sum + width + gap, 0);
-    return { frame, x: frame.x ?? x, y: frame.y ?? y };
-  });
-}
-
 function boundsOf({ frame, x, y }: Placement, nested?: NestedInfo): Bounds {
   if (!nested) return { x, y, width: frame.width, height: frame.height };
   return {
@@ -366,10 +346,6 @@ function combinedBounds(bounds: Bounds[]): Bounds {
     width: Math.max(...bounds.map((item) => item.x + item.width)) - x,
     height: Math.max(...bounds.map((item) => item.y + item.height)) - y,
   };
-}
-
-function pageBounds(positions: Placement[]): Bounds {
-  return combinedBounds(positions.map((position) => boundsOf(position)));
 }
 
 function scaleInRange(value: number) {
@@ -621,6 +597,7 @@ function Inspector({
   nested,
   state,
   onOpenFrame,
+  relationships,
   exporting,
   runExport,
 }: {
@@ -631,6 +608,7 @@ function Inspector({
   nested?: NestedInfo;
   state?: RenderState;
   onOpenFrame?: () => void;
+  relationships?: ReactNode;
   exporting: boolean;
   runExport: (options: ExportRequest) => Promise<StudioExport>;
 }) {
@@ -816,6 +794,7 @@ function Inspector({
           )}
         </section>
       )}
+      {relationships}
       <form id="dk-export" className={inspectorSectionClass} onSubmit={submit}>
         <h3 className={inspectorTitleClass}>Export</h3>
         <div className="my-3 grid grid-cols-[1.1fr_1fr] gap-2 text-[11px] text-studio-muted max-[660px]:grid-cols-2 [&>label]:grid [&>label]:gap-[5px]">
@@ -952,7 +931,10 @@ function Studio() {
   const focused = destination === "frame";
   const animation = useRef<number>(0);
   const viewTarget = useRef<View>(undefined);
-  const [focusRequest, setFocusRequest] = useState<Bounds>();
+  const [focusRequest, setFocusRequest] = useState<{
+    bounds: Bounds;
+    mode?: "page" | "reveal";
+  }>();
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [isDragging, setDragging] = useState(false);
   const [frameCursor, setFrameCursor] = useState<string>();
@@ -962,6 +944,20 @@ function Studio() {
   const [pinCursor, setPinCursor] = useState<string>();
   const [threadHighlight, setThreadHighlight] = useState<string>();
   const [framesOpen, setFramesOpen] = useState(true);
+  const [gridPages, setGridPages] = useState(() => {
+    try {
+      const stored: unknown = JSON.parse(
+        sessionStorage.getItem(gridPagesKey) ?? "[]",
+      );
+      if (Array.isArray(stored))
+        return new Set(
+          stored.filter((page): page is string => typeof page === "string"),
+        );
+    } catch {
+      // Studio can still keep the choice until the next reload.
+    }
+    return new Set<string>();
+  });
   const [threadsOpen, setThreadsOpen] = useState(true);
   const [placingThread, setPlacingThread] = useState(false);
   const [threadDraft, setThreadDraft] = useState<ThreadAnchor>();
@@ -974,6 +970,9 @@ function Studio() {
   const [movingThread, setMovingThread] = useState(false);
   const threadId = selectedThread?.id;
   const lastFit = useRef<string | undefined>(undefined);
+  const pendingPagePin =
+    useRef<Extract<ThreadAnchor, { kind: "page" }>>(undefined);
+  const registryErrorPanel = useRef<HTMLDivElement>(null);
   const drag = useRef<
     (Point & { view: View; frame?: string; moved: boolean }) | null
   >(null);
@@ -983,7 +982,41 @@ function Studio() {
   const pages = project?.pages ?? [];
   const page = pages.find((item) => item.id === pageId) ?? pages[0];
   const pageKey = page && `${page.projectId}/${page.id}`;
-  const positions = useMemo(() => placements(page?.frames ?? []), [page]);
+  const flow = useMemo(
+    () =>
+      page?.relationships?.length
+        ? layoutFlow(page.frames, page.relationships)
+        : undefined,
+    [page],
+  );
+  const grid = useMemo(() => gridPlacements(page?.frames ?? []), [page]);
+  const layout: PageLayout =
+    flow && pageKey && !gridPages.has(pageKey) ? "flow" : "grid";
+  const positions = layout === "flow" && flow ? flow.positions : grid;
+  const connectors =
+    !focused && layout === "flow" ? flow?.connectors : undefined;
+  const showLayoutControl = !overview && !focused && Boolean(flow);
+  const pageBounds = useMemo(
+    () =>
+      positions.length
+        ? combinedBounds([
+            ...positions.map((position) => boundsOf(position)),
+            ...(connectors?.flatMap(({ points }) =>
+              points.map(({ x, y }) => ({
+                x: x - 12,
+                y: y - 12,
+                width: 24,
+                height: 24,
+              })),
+            ) ?? []),
+          ])
+        : undefined,
+    [positions, connectors],
+  );
+  const flowFitKey = useMemo(
+    () => (connectors ? JSON.stringify(connectors) : ""),
+    [connectors],
+  );
   const pageSelection = [...new Set(selectors)].filter((key) => {
     if (
       !frameSelectorSchema.safeParse(key).success ||
@@ -1112,8 +1145,9 @@ function Studio() {
         warning: "The original page is unavailable.",
       };
     if (anchor.kind === "page") {
+      const anchorLayout = anchor.layout ?? "grid";
       const nearby = includeNearby
-        ? positions
+        ? (anchorLayout === "flow" ? (flow?.positions ?? []) : grid)
             .map(({ x, y, frame }) => ({
               name: frame.name,
               distance: Math.hypot(
@@ -1130,7 +1164,12 @@ function Studio() {
         label: "Page canvas",
         source: page?.source,
         nearby,
-        point: focused ? undefined : anchor,
+        point: !focused && anchorLayout === layout ? anchor : undefined,
+        warning:
+          anchor.layout === "flow" && !flow
+            ? "Flow layout is unavailable. Move this pin to reattach the conversation."
+            : undefined,
+        unattached: anchor.layout === "flow" && !flow,
       };
     }
     const {
@@ -1217,6 +1256,7 @@ function Studio() {
   }
 
   function clearThreadSelection() {
+    pendingPagePin.current = undefined;
     cancelThreadPlacement();
     setSelectedThread(undefined);
   }
@@ -1293,18 +1333,41 @@ function Studio() {
         focused && active
           ? boundsOf(active, selectedNested)
           : boundsForFrame(anchor.selector);
-      setFocusRequest(bounds);
-    } else if (canvas.current && !focused) {
-      const { left, right, top, bottom } = canvasArea(canvas.current);
-      moveView({
-        scale: view.scale,
-        x: (left + right) / 2 - anchor.x * view.scale,
-        y:
-          top +
-          (bottom - top) * (canvas.current.clientWidth <= 660 ? 0.24 : 0.5) -
-          anchor.y * view.scale,
-      });
+      if (bounds) setFocusRequest({ bounds });
+    } else if (!focused && !describeThread(anchor).unattached) {
+      const anchorLayout = anchor.layout ?? "grid";
+      if (anchorLayout === layout) revealPagePin(anchor);
+      else {
+        pendingPagePin.current = anchor;
+        changeLayout(anchorLayout);
+      }
     }
+  }
+
+  function changeLayout(next: PageLayout) {
+    if (!pageKey || next === layout) return;
+    const updated = new Set(gridPages);
+    if (next === "grid") updated.add(pageKey);
+    else updated.delete(pageKey);
+    setGridPages(updated);
+    try {
+      sessionStorage.setItem(gridPagesKey, JSON.stringify([...updated]));
+    } catch {
+      // Storage can be disabled independently of canvas controls.
+    }
+  }
+
+  function revealPagePin(anchor: Point) {
+    if (!canvas.current) return;
+    const { left, right, top, bottom } = canvasArea(canvas.current);
+    moveView({
+      scale: view.scale,
+      x: (left + right) / 2 - anchor.x * view.scale,
+      y:
+        top +
+        (bottom - top) * (canvas.current.clientWidth <= 660 ? 0.24 : 0.5) -
+        anchor.y * view.scale,
+    });
   }
 
   const visiblePins =
@@ -1396,6 +1459,7 @@ function Studio() {
         selector: pageKey,
         x: round(point.x),
         y: round(point.y),
+        ...(layout === "flow" && { layout }),
       };
   }
 
@@ -1487,6 +1551,12 @@ function Studio() {
         left = panel.offsetLeft + panel.offsetWidth + padding;
       else right = panel.offsetLeft - padding;
     }
+    if (showLayoutControl) {
+      top = Math.max(top, element.clientWidth <= 660 ? 104 : 62);
+      const errors = registryErrorPanel.current;
+      if (errors)
+        top = Math.max(top, errors.offsetTop + errors.offsetHeight + padding);
+    }
     return { left, right, top, bottom };
   }
 
@@ -1548,7 +1618,33 @@ function Studio() {
   }
 
   useLayoutEffect(() => {
-    if (focusRequest) fit(focusRequest);
+    const element = canvas.current;
+    if (!focusRequest || !element) return;
+    const { bounds, mode } = focusRequest;
+    if (mode !== "reveal") {
+      fit(bounds, { page: mode === "page" });
+      return;
+    }
+    const { left, right, top, bottom } = canvasArea(element);
+    const width = bounds.width * view.scale;
+    const height = bounds.height * view.scale;
+    if (width > right - left || height > bottom - top) {
+      fit(bounds);
+      return;
+    }
+    const x = Math.max(
+      left,
+      Math.min(right - width, view.x + bounds.x * view.scale),
+    );
+    const y = Math.max(
+      top,
+      Math.min(bottom - height, view.y + bounds.y * view.scale),
+    );
+    moveView({
+      ...view,
+      x: x - bounds.x * view.scale,
+      y: y - bounds.y * view.scale,
+    });
   }, [focusRequest]);
 
   useLayoutEffect(() => {
@@ -1558,22 +1654,29 @@ function Studio() {
     }
     const fitKey = focused
       ? `frame/${previewKey}/${selectedNested?.id ?? ""}/${historyView}/${comparing}`
-      : `${destination}/${pageKey}`;
+      : `${destination}/${pageKey}/${layout}/${flowFitKey}`;
     if (lastFit.current === fitKey) return;
     const animate = lastFit.current !== undefined;
     lastFit.current = fitKey;
-    if (graphBounds) fit(graphBounds, { animate });
+    const pin = pendingPagePin.current;
+    if (pin && pin.selector === pageKey && (pin.layout ?? "grid") === layout) {
+      pendingPagePin.current = undefined;
+      revealPagePin(pin);
+    } else if (graphBounds) fit(graphBounds, { animate });
     else if (
       active &&
       (focused || (route.legacy && selector.split("/").length >= 3))
     )
       fit(boundsOf(active, selectedNested), { animate });
-    else if (!focused) fit(pageBounds(positions), { page: true, animate });
+    else if (!focused && pageBounds) fit(pageBounds, { page: true, animate });
   }, [
     destination,
     overview,
     focused,
     pageKey,
+    layout,
+    flowFitKey,
+    pageBounds,
     previewKey,
     historyView,
     comparing,
@@ -1649,7 +1752,7 @@ function Studio() {
     if (!pageKey) return;
     clearThreadSelection();
     if (destination === "page" && !pageSelection.length && !route.legacy) {
-      if (positions.length) fit(pageBounds(positions), { page: true });
+      if (pageBounds) fit(pageBounds, { page: true });
       return;
     }
     lastFit.current = "";
@@ -1728,8 +1831,7 @@ function Studio() {
         .map(boundsForFrame)
         .filter((item) => item !== undefined);
       if (bounds.length) fit(combinedBounds(bounds));
-    } else if (!focused && positions.length)
-      fit(pageBounds(positions), { page: true });
+    } else if (!focused && pageBounds) fit(pageBounds, { page: true });
   }
 
   function selectOnPage(
@@ -1745,7 +1847,30 @@ function Studio() {
         ? pageSelection.filter((selected) => selected !== key)
         : [...pageSelection, key];
     } else if (key) {
-      setFocusRequest(boundsForFrame(key));
+      const bounds = boundsForFrame(key);
+      if (bounds) {
+        const element = canvas.current;
+        if (layout === "flow" && !active && pageBounds && element) {
+          const { left, right, top, bottom } = canvasArea(element);
+          const x = view.x + pageBounds.x * view.scale;
+          const y = view.y + pageBounds.y * view.scale;
+          const fits =
+            x >= left - 1 &&
+            y >= top - 1 &&
+            x + pageBounds.width * view.scale <= right + 1 &&
+            y + pageBounds.height * view.scale <= bottom + 1;
+          setFocusRequest(
+            fits
+              ? { bounds: pageBounds, mode: "page" }
+              : { bounds, mode: "reveal" },
+          );
+        } else {
+          setFocusRequest({
+            bounds,
+            mode: layout === "flow" ? "reveal" : undefined,
+          });
+        }
+      }
     }
     navigate("page", next.length ? next : pageKey, true);
   }
@@ -2250,9 +2375,14 @@ function Studio() {
       >
         {report?.registry?.errors.length || report?.error ? (
           <div
+            ref={registryErrorPanel}
             className={
               "z-2 max-h-[35%] overflow-auto rounded-md border border-solid border-studio-border bg-studio-error-surface px-3" +
-              (overview ? "" : " absolute inset-x-3 top-3")
+              (overview
+                ? ""
+                : showLayoutControl
+                  ? " absolute inset-x-3 top-13 max-[660px]:top-22"
+                  : " absolute inset-x-3 top-3")
             }
           >
             {report.registry?.errors.map((error, i) => (
@@ -2423,6 +2553,15 @@ function Studio() {
                     } as React.CSSProperties
                   }
                 >
+                  {connectors && (
+                    <ConnectorLayer
+                      links={connectors}
+                      selected={
+                        selectedKeys.length === 1 ? requestedRoot : undefined
+                      }
+                      scale={view.scale}
+                    />
+                  )}
                   {visiblePositions.map((position) => {
                     const base = `${page.projectId}/${page.id}/${position.frame.id}`;
                     const key =
@@ -2549,6 +2688,13 @@ function Studio() {
                   );
                 })()}
             </div>
+            {showLayoutControl && (
+              <LayoutControl
+                layout={layout}
+                onChange={changeLayout}
+                disabled={placingThread || Boolean(threadDraft)}
+              />
+            )}
             {historyView && active && selectedCard && (
               <div className="dk-history-bar">
                 <strong>
@@ -2813,6 +2959,22 @@ function Studio() {
               !focused && frameKey && selectedKeys.length === 1
                 ? () => navigate("frame", frameKey)
                 : undefined
+            }
+            relationships={
+              !focused && selectedKeys.length === 1 && !nestedId ? (
+                <RelationshipInspector
+                  page={page}
+                  frame={active.frame.id}
+                  onSelect={(id) => {
+                    selectOnPage(`${pageKey}/${id}`, {
+                      shiftKey: false,
+                      metaKey: false,
+                      ctrlKey: false,
+                    });
+                    canvas.current?.focus({ preventScroll: true });
+                  }}
+                />
+              ) : undefined
             }
           />
         )}
