@@ -2,9 +2,22 @@
 
 Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and the `designkit` CLI. `@sashaangelm/create-designkit` supplies the initializer for `npm create @sashaangelm/designkit`. Both packages release together at the same version. The initializer and generated projects pin that SDK version.
 
-## Prepare the release
+## Publish from a Git tag
 
-Run from the repository root in a POSIX shell, such as macOS, Linux, or Git Bash. Install workspace dependencies with `pnpm install --frozen-lockfile`. Set the SDK, initializer, CLI, and starter dependency to the same release version.
+Set up [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) in the npm settings for both `@sashaangelm/designkit` and `@sashaangelm/create-designkit`. Choose **GitHub Actions**, enter `SASHAANGELM` as the owner and `designkit` as the repository, and use `publish.yml` as the workflow filename. Enable direct `npm publish` and leave the environment blank. Add the workflow to the repository before configuring npm. npm requires the first successful publish within two days of creating the trusted publisher.
+
+Tag a commit containing the workflow with an unused stable version, then push that tag. For example, if `v0.6.1` is the next release:
+
+```sh
+git tag -a v0.6.1 -m "Release 0.6.1"
+git push origin v0.6.1
+```
+
+The tag supplies the version for both package manifests and the starter's SDK pin in the runner checkout. The CLI reads its version from its package manifest. The workflow tests and packs that checkout, then publishes the SDK followed by the initializer using OIDC. Ordinary pushes to `main` run CI without publishing. Existing tags point to the commits they originally tagged. A tag for an earlier commit does not pick up this workflow when it is added to `main`.
+
+## Prepare a release locally
+
+Run from the repository root in a POSIX shell, such as macOS, Linux, or Git Bash. Install workspace dependencies with `pnpm install --frozen-lockfile`. To preview a release version locally, run `node scripts/set-release-version.mjs v0.6.1` in a scratch checkout before preparing it.
 
 ```sh
 pnpm release:prepare
@@ -12,7 +25,7 @@ pnpm release:prepare
 
 Preparation validates the versions, runs lint, clears both generated `dist` directories, builds, typechecks, provisions Chromium, and runs the tests. After those checks pass, it saves both archives under the current release version. Use that directory for the packed starter smoke test below.
 
-## Publish the release
+## Publish a prepared release manually
 
 Confirm hosted CI passed and the copyright attribution in the MIT license is correct. Sign in with `npm login --registry https://registry.npmjs.org/`. After maintainer approval, run the publish command. It finds the prepared archives for the current version automatically.
 

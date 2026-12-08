@@ -21,6 +21,59 @@ const version = "1.2.3";
 const sdk = `sashaangelm-designkit-${version}.tgz`;
 const initializer = `sashaangelm-create-designkit-${version}.tgz`;
 
+test("sets the tag version in every release manifest and rejects invalid tags", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "designkit-version-test-"));
+  const files = [
+    "packages/designkit/package.json",
+    "packages/create-designkit/package.json",
+    "packages/designkit/template/package.json",
+  ];
+  const setter = fileURLToPath(
+    new URL("../scripts/set-release-version.mjs", import.meta.url),
+  );
+  try {
+    await Promise.all(
+      files.map(async (file) => {
+        const path = join(directory, file);
+        await mkdir(join(path, ".."), { recursive: true });
+        await copyFile(new URL(`../${file}`, import.meta.url), path);
+      }),
+    );
+    const readManifests = async () =>
+      Promise.all(
+        files.map(async (file) =>
+          JSON.parse(await readFile(join(directory, file), "utf8")),
+        ),
+      );
+    const setVersion = (tag: string) =>
+      spawnSync(process.execPath, [setter, tag], {
+        cwd: directory,
+        encoding: "utf8",
+      });
+
+    const original = await readManifests();
+    for (const tag of ["main", "1.20.3", "v1.02.3", "v1.20.3-rc.1"]) {
+      const invalid = setVersion(tag);
+      expect(invalid.status).toBe(2);
+      expect(invalid.stderr).toContain("stable release tag");
+    }
+    expect(await readManifests()).toEqual(original);
+
+    const valid = setVersion("v1.20.3");
+    expect(valid.status, valid.stderr).toBe(0);
+    expect(await readManifests()).toEqual([
+      { ...original[0], version: "1.20.3" },
+      { ...original[1], version: "1.20.3" },
+      {
+        ...original[2],
+        dependencies: { ...original[2].dependencies, [sdkName]: "1.20.3" },
+      },
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 describe.skipIf(process.platform === "win32")("npm release publishing", () => {
   let directory: string;
   let packs: string;

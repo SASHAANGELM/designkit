@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { launchBrowser, setupBrowser } from "./browser.js";
@@ -61,11 +62,14 @@ function reportRuntimeFailure(command: string, error: unknown) {
 
 const program = new Command();
 let parserError = "";
+const { version }: { version: string } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
 
 program
   .name("designkit")
   .description("Render React designs locally")
-  .version("0.6.0")
+  .version(version)
   .exitOverride()
   .configureOutput({
     writeErr: (message) => {

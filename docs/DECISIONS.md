@@ -304,3 +304,9 @@ Before public release, choose and verify distinct registry names, confirm the co
 - Bumped the SDK, initializer, CLI, and starter SDK pin to 0.6.0 for the unified Studio canvas. npm listed 0.5.0 as latest and returned 404 for both exact 0.6.0 versions. The `my-designs` reference workspace still pins the published 0.5.0 SDK.
 - On macOS arm64, `pnpm install --frozen-lockfile` and `pnpm release:prepare` passed. The release script ran lint, a clean build, typecheck, Chromium setup, and all 87 tests. Verified the manifests in both archives and ran `npm publish --dry-run --access public` for each archive.
 - Installed both tarballs in a temporary directory and ran the packed initializer with samples. The generated workspace passed setup, typecheck, list, and check. Exported `field-notes/social/launch` at 2×, confirmed the 2160 × 2160 dimensions, and inspected the PNG.
+
+## Tag-triggered npm releases
+
+- The publish workflow runs on pushes of stable version tags. It updates both package manifests and the starter SDK pin in the runner checkout. The CLI reads its own package version. The existing release scripts verify and pack the workspace, then publish the SDK before the initializer. The GitHub-hosted macOS runner uses the same Chromium setup as local release preparation.
+- `actionlint` 1.7.12 validated the workflow. In a temporary checkout, ran `node scripts/set-release-version.mjs v9.8.7`, `pnpm install --frozen-lockfile --offline`, and `pnpm release:prepare`. All 88 tests passed. Both archives contained the tag version and the expected SDK pins. A starter scaffolded from those archives passed setup, typecheck, list, and check. Its CLI reported 9.8.7, and its 2160 × 2160 PNG export was visually inspected.
+- Live OIDC verification requires a trusted publisher for each npm package and the push of a new release tag. The existing `v0.6.0` tag points to a commit that predates the publish workflow.
