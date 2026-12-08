@@ -105,3 +105,7 @@ Build and verify these slices in order. Studio reads design source and stores fe
 - Gate. Verify keyboard search across pages and projects, including inactive variants. Compare preflight with real exports for active and exact variant selectors, cache hits, blocked paths, collisions, and nested frames. Verify the workspace is unchanged after a dry run.
 
 Run build, typecheck, lint, and tests after each slice. Record commands, results, deviations, and export smoke checks in `docs/DECISIONS.md`.
+
+## Post-MVP — Standalone Studio
+
+Build an installable, local desktop app with one window and a persistent list of Designkit folders. Each folder opens the existing Studio with its own projects, pages, frames, variants, threads, and exports. Start with the packaged runtime proof before building the repository picker. [Desktop plan](DESKTOP.md) · [Implementation tasks](tasks/DESKTOP.md)

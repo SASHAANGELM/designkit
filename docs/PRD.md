@@ -47,6 +47,8 @@ An MIT-licensed, local-first, agent-first design-as-code framework. Create visua
 - Studio does not write source or persist design edits. Pan/zoom and selection are view state only.
 - No drag/drop, cloud, authentication, Figma import, MCP, desktop app, animation/video, font marketplace, plugin ecosystem or custom graphics engine.
 
+Standalone Studio is planned separately as a [post-MVP desktop app](DESKTOP.md).
+
 ## Success criteria
 
 Fresh user can follow README to scaffold, preview, modify a component and export a selected image. Agent can run list → edit → check → export → inspect without Studio. A 1080×1080 frame at 2x produces 2160×2160 pixels. A fixture with local font, SVG and transparent background exports consistently within one pinned environment. Studio and export show the same design. No network requests to maintainer services. All documented MVP behavior covered by tests or explicit manual smoke checks.

@@ -9,3 +9,7 @@ Complete each task's verification gate before starting the next milestone. The p
 - [M4 Installation and MVP evidence](M4.md)
 
 See the [decision log and verification results](../DECISIONS.md).
+
+## Post-MVP tasks
+
+- [Standalone Studio](DESKTOP.md)
