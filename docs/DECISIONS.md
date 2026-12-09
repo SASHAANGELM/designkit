@@ -335,3 +335,8 @@ Before public release, choose and verify distinct registry names, confirm the co
 
 - Run the same lint and unit test commands as push and pull-request CI, followed by a clean build, a CLI version check, and packing. This removes Chromium setup and the full suite from the release gate after a hosted Studio double-click timeout. Workspace typechecking, browser integration tests, and packed starter smoke tests can run separately. [Failed release job](https://github.com/SASHAANGELM/designkit/actions/runs/48302868882/job/148299505204)
 - On macOS arm64 with Node 24.23.0 and pnpm 12.14.0, an offline frozen install and `pnpm release:prepare` passed in a scratch checkout stamped as 0.6.2. Preparation took 5.1 seconds with an empty browser cache and passed all 38 unit tests. Separately, `pnpm typecheck`, `VITEST_MAX_WORKERS=1 pnpm test` (90 tests), and `actionlint` passed. The packed initializer created a starter that passed typecheck and design validation and produced a visually inspected 2160 × 2160 PNG.
+
+## Branch verification and tag releases
+
+- Scope verification to branch pushes and pull requests. The tag-filtered publish workflow already handles both new stable version tags and tags moved to a new commit, as confirmed by the release run for the moved `v0.6.1` tag. [GitHub Actions run](https://github.com/SASHAANGELM/designkit/actions/runs/48319094651)
+- `actionlint`, `pnpm lint`, and all 38 unit tests passed on the branch verification path. In a Node 24 scratch checkout stamped as 0.6.1, `pnpm release:prepare` and `pnpm typecheck` passed. Exported and visually inspected the 2160 × 2160 sample PNG.
