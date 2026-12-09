@@ -1,0 +1,70 @@
+:root {
+  font: 14px system-ui;
+  color: #f5f5f4;
+  background: #1c1c1b;
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+}
+header {
+  box-sizing: border-box;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: 46px;
+  padding: 0 12px;
+}
+label {
+  font-weight: 600;
+}
+button,
+select {
+  box-sizing: border-box;
+  padding: 5px 8px;
+  font: inherit;
+  border: 1px solid #727269;
+  border-radius: 5px;
+  background: #31312d;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#repositories {
+  min-width: 0;
+  max-width: 480px;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+button:disabled,
+select:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+button:focus-visible,
+select:focus-visible {
+  outline: 2px solid #a7cfec;
+  outline-offset: 2px;
+}
+.feedback {
+  display: flex;
+  gap: 12px;
+  height: 25px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #484844;
+  font-size: 12px;
+}
+#status,
+#error {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#status {
+  color: #c4c4bc;
+}
+#error {
+  color: #ffbbb4;
+}

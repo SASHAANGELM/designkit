@@ -28,8 +28,42 @@ Saved threads and export state stay with their repository. Store registered path
 - **Studio integration.** Keep Studio's existing source watcher and origin-relative routes. Capture approved Studio route fields from top-level navigation. Persist temporary canvas and draft state through workspace reloads. Handle a config change through **Restart Studio** in the repository menu, using the same draft and operation checks as a switch. Keep variant navigation inside the view. In the desktop app, offer **Copy variant selector** with the current exact selector, since a temporary loopback URL expires with the session. Browser Studio retains its usual link behavior.
 - **Packaging.** First prove a local macOS arm64 package outside the checkout. Ship worker files, Studio assets, Vite and native libraries, and pinned Playwright headless Chromium where they can be read or executed from the installed bundle. Use the existing Playwright version and render route for exports. The candidate path is Electron's bundled Node runtime. If a confirmed packaging or ABI issue rules it out, rerun the same proof with a bundled standalone Node worker and record the tradeoff before proceeding. Use Electron Forge for installers. Plan a macOS DMG first, then a Windows installer and a Linux package with their own launch and export gates. [Playwright browser installation](https://playwright.dev/docs/browsers) · [Electron Forge makers](https://www.electronforge.io/config/makers)
 
-## Readiness
+## Install the local macOS build
 
-The single-window workflow, repository lifecycle, and first install target are specified. Implementation can start with D0. Packaged module resolution, native library loading, bundled-browser sandbox behavior, and export parity are open verification gates. Public macOS distribution also requires signing and notarization credentials. Local builds and testing can proceed independently. [Electron code signing](https://www.electronjs.org/docs/latest/tutorial/code-signing)
+The local installer targets Apple silicon. From the Designkit checkout, use Node.js 22.17 or newer and pnpm 12.14.0:
 
-[Implementation tasks](tasks/DESKTOP.md)
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm --filter @sashaangelm/studio-desktop make
+```
+
+Open the DMG printed by Forge and drag **Designkit Studio** to Applications. Open the app, choose **Add Folder**, and approve the trust prompt for the workspace you selected. A local build has an ad hoc signature and is intended for the machine that built it.
+
+Run the workspace's package manager in the workspace folder to install its declared dependencies. For example, use `npm ci` if the folder has an npm lockfile. You can preview and export local assets offline after the dependencies are present. The installed app bundles its runtime and export browser.
+
+The repository picker switches between workspaces. **Folder actions → Restart Studio** reloads `designkit.config.ts`. Use **Retry** after resolving an error and **Locate Folder** after moving a workspace. **Remove from Studio** removes the saved entry and leaves the workspace files in their folder.
+
+To uninstall, quit Studio and move **Designkit Studio.app** to the Trash. To clear the folder list and trust decisions, also remove `~/Library/Application Support/Designkit Studio`. Your designs, threads, and exports stay with their workspaces.
+
+You can find the Designkit and Electron licenses, Chromium notices, and dependency notices in the installed app's `Contents/Resources` folder.
+
+## Install the local Debian build
+
+Build on Debian amd64 with Node.js 22.17 or newer, pnpm 12.14.0, `dpkg`, and `fakeroot`. Use the same `pnpm install`, `pnpm build`, and `pnpm --filter @sashaangelm/studio-desktop make` commands shown above.
+
+Install the generated `.deb` with `sudo apt install ./designkit-studio_0.6.1_amd64.deb` from the directory containing it. APT installs the package's shared-library dependencies, including GTK 3 and NSS. Launch **Designkit Studio** from the desktop menu or run `designkit-studio` in a desktop session that supports Chromium's sandbox. Folder setup and offline use follow the same steps as on macOS.
+
+Use `sudo apt remove designkit-studio` to uninstall. To clear the folder list and trust decisions, also remove `${XDG_CONFIG_HOME:-$HOME/.config}/Designkit Studio`. Workspace files stay in their folders.
+
+## Verified support
+
+| Target | Status |
+| --- | --- |
+| macOS arm64 | Local installer and installed-app smoke on macOS 27.2.1 |
+| Windows x64 | Installer and native verification pending |
+| Debian 12 amd64 | Local `.deb` and installed-app smoke under x86-64 emulation |
+
+Public macOS distribution requires a Developer ID signature and notarization. The local build uses ad hoc signing for verification. See the [verification log](DECISIONS.md#standalone-studio-d3-local-installer) and [Electron code signing documentation](https://www.electronjs.org/docs/latest/tutorial/code-signing).
+
+[Implementation tasks in Linear](https://linear.app/plutform/project/designkit-687a18389d96)

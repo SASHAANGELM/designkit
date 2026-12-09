@@ -21,6 +21,10 @@
     "./scaffold": {
       "types": "./dist/scaffold.d.ts",
       "default": "./dist/scaffold.js"
+    },
+    "./internal/studio-server": {
+      "types": "./dist/studio-server.d.ts",
+      "default": "./dist/studio-server.js"
     }
   },
   "scripts": {

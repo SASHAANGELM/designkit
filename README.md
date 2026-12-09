@@ -27,6 +27,10 @@ The initializer requires Node.js 22.17 or newer and npm. Use `-- --yes` for reco
 
 Make social posts, banners, and other graphics with React and CSS, and keep the source in Git. Studio updates as you save your code, and the CLI exports PNG, JPEG, or WebP files. After installing dependencies and Chromium, you can work offline with local fonts and images.
 
+### Open a folder in the desktop app
+
+Designkit Studio can also run as a local desktop app on macOS arm64 and Debian amd64. Build and install the local package, open **Designkit Studio**, then choose **Add Folder** and select a Designkit workspace with its dependencies installed. The app remembers trusted folders and runs preview and export with its bundled runtime. [Build, install, and support details](docs/DESKTOP.md#install-the-local-macos-build)
+
 ### Export your first image
 
 ```sh
@@ -173,7 +177,7 @@ The first command previews the changes. Use `--apply` when you’re ready to wri
 
 - **Chromium reports missing libraries on Linux.** From the Designkit repository root, run `pnpm --filter @sashaangelm/designkit exec playwright install-deps chromium`. [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)
 - **A frame ID is hard to find.** Run `npm run list -- --json` in a generated project to see selectors and frame declarations with file, line, and column where available.
-- **Working on Designkit itself?** CI runs `pnpm lint` and `pnpm test:unit`. For full local verification, run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`. Run `node scripts/benchmark.mjs` after building to measure 1, 10, and 100 frame exports on your machine. [Technical design](docs/TECHNICAL_DESIGN.md) · [Requirements](docs/PRD.md) · [Milestone tasks](docs/tasks/README.md) · [Implementation decisions](docs/DECISIONS.md)
+- **Working on Designkit itself?** CI runs `pnpm lint` and `pnpm test:unit`. For full local verification, run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`. Run `node scripts/benchmark.mjs` after building to measure 1, 10, and 100 frame exports on your machine. [Technical design](docs/TECHNICAL_DESIGN.md) · [Requirements](docs/PRD.md) · [Milestones and tasks in Linear](https://linear.app/plutform/project/designkit-687a18389d96) · [Implementation decisions](docs/DECISIONS.md)
 
 Designkit executes project code, so run it in repositories you trust. Preview and export use the same rendering code. Browser and font rendering can vary by operating system.
 

@@ -1,8 +1,8 @@
 # Agent instructions — framework repository
 
-Read README.md, docs/PRD.md, docs/TECHNICAL_DESIGN.md and docs/IMPLEMENTATION_PLAN.md before coding. These files specify the intended MVP, not implemented features.
+Read README.md, docs/PRD.md, and docs/TECHNICAL_DESIGN.md before coding. Track implementation work and verification gates in the [Designkit Linear project](https://linear.app/plutform/project/designkit-687a18389d96).
 
-- Implement milestone M0 then M1 first; keep changes small and verifiable. Do not build the entire product in one untested pass.
+- Implement and verify one slice at a time. Keep the main branch runnable after each slice.
 - Code is source of truth. Studio is optional and read-only regarding source. No cloud, accounts, telemetry, external AI services, proprietary runtime, or video.
 - Use TypeScript strict mode, standard React DOM/CSS and one shared render path. Avoid custom rendering engines, duplicate React installations, unnecessary abstractions and dependencies.
 - Prefer simple typed APIs, clear diagnostics, deterministic defaults and cross-platform paths. Never silently overwrite user files or publish packages.
