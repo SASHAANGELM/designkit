@@ -23,7 +23,7 @@ Run from the repository root in a POSIX shell, such as macOS, Linux, or Git Bash
 pnpm release:prepare
 ```
 
-Preparation validates the versions, runs lint, clears both generated `dist` directories, builds, typechecks, provisions Chromium, and runs the tests. After those checks pass, it saves both archives under the current release version. Use that directory for the packed starter smoke test below.
+Preparation validates the versions and runs the same lint and unit test commands as push and pull-request CI. It then builds both packages from clean `dist` directories, verifies the CLI version, and saves both archives under the current release version. Run `pnpm typecheck` and `pnpm test` separately for workspace typechecking and integration coverage. Use the archives for the packed starter smoke test below.
 
 ## Publish a prepared release manually
 

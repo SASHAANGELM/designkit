@@ -29,6 +29,4 @@ jobs:
         run: node scripts/set-release-version.mjs "$GITHUB_REF_NAME"
       - run: pnpm install --frozen-lockfile
       - run: pnpm release:prepare
-        env:
-          VITEST_MAX_WORKERS: "1"
       - run: pnpm release:publish

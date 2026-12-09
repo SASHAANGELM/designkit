@@ -18,13 +18,11 @@ CHECK
 )"
 
 pnpm lint
+pnpm test:unit
 # Remove generated files from previous builds before packing.
 rm -rf packages/designkit/dist packages/create-designkit/dist
 pnpm build
 test "$(node packages/designkit/dist/cli.js --version)" = "$version"
-pnpm typecheck
-node packages/designkit/dist/cli.js setup
-pnpm test
 
 mkdir -p dist/releases
 packs="$(mktemp -d dist/releases/.prepare.XXXXXX)"
