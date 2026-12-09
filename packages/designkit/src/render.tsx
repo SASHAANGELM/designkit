@@ -6,6 +6,7 @@ import type { PageRelationshipEntry } from "./catalog.js";
 import type { FrameRelationship } from "./definitions.js";
 import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
 import { inspectNested } from "./nested.js";
+import { RenderReadinessContext } from "./render-readiness.js";
 import type {
   FrameInfo,
   PageInfo,
@@ -34,7 +35,13 @@ function fail(error: unknown) {
 const nextPaint = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-function Readiness({ selector }: { selector: string }) {
+function Readiness({
+  selector,
+  pending,
+}: {
+  selector: string;
+  pending: Set<object>;
+}) {
   useLayoutEffect(() => {
     async function ready() {
       const roots = app.querySelectorAll("[data-designkit-root]");
@@ -46,6 +53,14 @@ function Readiness({ selector }: { selector: string }) {
         );
       }
       await nextPaint();
+      const deadline = performance.now() + 10_000;
+      while (pending.size) {
+        if (performance.now() >= deadline)
+          throw new Error(
+            `Artwork did not become ready within 10 seconds: ${selector}`,
+          );
+        await nextPaint();
+      }
       await document.fonts.ready;
       for (const font of document.fonts) {
         if (font.status === "error")
@@ -72,7 +87,7 @@ function Readiness({ selector }: { selector: string }) {
       }
     }
     void ready().catch(fail);
-  }, [selector]);
+  }, [selector, pending]);
   return null;
 }
 
@@ -241,12 +256,15 @@ async function main() {
       "*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}";
     document.head.append(style);
   }
+  const pending = new Set<object>();
   root.render(
     <CatalogContext.Provider
       value={{ scope: "entry", selection: { project, page, frame, variant } }}
     >
-      <Entry />
-      <Readiness selector={selector} />
+      <RenderReadinessContext.Provider value={pending}>
+        <Entry />
+      </RenderReadinessContext.Provider>
+      <Readiness selector={selector} pending={pending} />
     </CatalogContext.Provider>,
   );
 }

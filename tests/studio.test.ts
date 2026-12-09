@@ -22,6 +22,17 @@ const sdk = fileURLToPath(new URL("../packages/designkit", import.meta.url));
 const example = fileURLToPath(new URL("../examples/basic", import.meta.url));
 const execFile = promisify(execFileCallback);
 
+async function confirmExport(
+  page: Awaited<
+    ReturnType<Awaited<ReturnType<typeof launchBrowser>>["newPage"]>
+  >,
+) {
+  await page
+    .getByRole("dialog", { name: "Export preview" })
+    .getByRole("button", { name: "Confirm export", exact: true })
+    .click();
+}
+
 async function withStudio(
   run: (info: {
     project: string;
@@ -137,6 +148,27 @@ test("protects Studio exports and matches the headless CLI pipeline", async () =
     expect((await request({})).status).toBe(400);
 
     const selection = { selector: "field-notes/social/launch", reveal: true };
+    const previewOptions = { selector: selection.selector, dryRun: true };
+    expect((await request(previewOptions, origin, "wrong")).status).toBe(403);
+    expect((await request({ ...previewOptions, reveal: true })).status).toBe(
+      400,
+    );
+    const preview = await request(previewOptions);
+    expect(preview.status).toBe(200);
+    expect((await preview.json()).plan).toEqual([
+      expect.objectContaining({
+        path: "output/field-notes/social/launch.png",
+        width: 1080,
+        height: 1080,
+        status: "render",
+      }),
+    ]);
+    await expect(
+      readFile(join(project, ".designkit/cache/exports.json")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(realpath(join(project, "output"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     expect(opened).toEqual([]);
     const response = await request(selection);
     const studio = await response.json();
@@ -155,6 +187,9 @@ test("protects Studio exports and matches the headless CLI pipeline", async () =
 
     await rm(image);
     await mkdir(image);
+    const blockedPreview = await request(previewOptions);
+    expect(blockedPreview.status).toBe(422);
+    expect((await blockedPreview.json()).plan[0].status).toBe("blocked");
     const nonFile = await request(selection);
     expect(nonFile.status).toBe(422);
     expect((await nonFile.json()).errors[0].existingPath).toBeUndefined();
@@ -302,6 +337,7 @@ test("lays out the Studio workspace and exports from the header", async () => {
       });
       async function exportScope(label: string, summary: string | RegExp) {
         await header.getByRole("button", { name: label, exact: true }).click();
+        await confirmExport(page);
         await header
           .getByRole("status")
           .getByText(summary, { exact: true })
@@ -310,6 +346,36 @@ test("lays out the Studio workspace and exports from the header", async () => {
       }
       const exportPath = "output/field-notes/social/launch.png";
       const exportPathRow = inspector.getByText(exportPath, { exact: true });
+      const pageExportButton = header.getByRole("button", {
+        name: "Export page",
+        exact: true,
+      });
+      await pageExportButton.click();
+      const exportPreview = page.getByRole("dialog", {
+        name: "Export preview",
+      });
+      await exportPreview
+        .getByText("Will render · 1080 × 1080 px", { exact: true })
+        .waitFor();
+      expect(
+        await exportPreview.getByText(exportPath, { exact: true }).count(),
+      ).toBe(1);
+      await page.keyboard.press("Control+k");
+      expect(
+        await page
+          .getByRole("dialog", { name: "Search workspace" })
+          .isVisible(),
+      ).toBe(false);
+      await page.keyboard.press("Escape");
+      await exportPreview.waitFor({ state: "hidden" });
+      expect(
+        await pageExportButton.evaluate(
+          (button) => document.activeElement === button,
+        ),
+      ).toBe(true);
+      await expect(realpath(join(project, "output"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
       await exportScope("Export page", "2 rendered · 0 reused");
       await exportPathRow.waitFor();
       const folder = await realpath(join(project, dirname(exportPath)));
@@ -357,10 +423,32 @@ test("lays out the Studio workspace and exports from the header", async () => {
       ).toBe(
         "npx designkit export --frame field-notes/social/launch --format webp --scale 2",
       );
+      const blockedPath = "output/field-notes/social/launch@2x.webp";
+      await mkdir(join(project, blockedPath));
+      await inspector
+        .getByRole("button", { name: "Export selected", exact: true })
+        .click();
+      await exportPreview.getByText("Blocked · 2160 × 2160 px").waitFor();
+      expect(
+        await exportPreview.getByText(blockedPath, { exact: true }).count(),
+      ).toBe(1);
+      expect(
+        await exportPreview
+          .getByRole("button", { name: "Confirm export" })
+          .isEnabled(),
+      ).toBe(false);
+      await exportPreview
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+      await rm(join(project, blockedPath), { recursive: true });
       await format.selectOption("");
       await inspector
         .getByRole("button", { name: "Export selected", exact: true })
         .click();
+      await exportPreview
+        .getByText("Will reuse · 1080 × 1080 px", { exact: true })
+        .waitFor();
+      await confirmExport(page);
       await inspector
         .getByText("Reused existing export", { exact: true })
         .waitFor();
@@ -635,6 +723,7 @@ test("updates Studio discovery on source edits, additions and deletions", async 
       await page
         .getByRole("button", { name: "Export selected" })
         .press("Enter");
+      await confirmExport(page);
       await inspector
         .getByRole("status")
         .getByText("output/field-notes/social/launch/badge.png", {
@@ -928,6 +1017,7 @@ test("selects artboards by their labels, exports only the selection, and changes
         "npx designkit export --frame field-notes/social/banner --frame field-notes/social/launch",
       );
       await inspector.getByRole("button", { name: "Export selected" }).click();
+      await confirmExport(page);
       await inspector
         .getByText("output/field-notes/social/banner.png", { exact: true })
         .waitFor();
@@ -2650,11 +2740,16 @@ test("opens related frames in Flow and preserves Grid placement, pins, and expor
         .click();
       const [studio] = await Promise.all([
         page.waitForResponse(
-          (response) => response.url() === origin + "/api/export",
+          (response) =>
+            response.url() === origin + "/api/export" &&
+            !response.request().postDataJSON().dryRun,
         ),
-        inspector
-          .getByRole("button", { name: "Export selected", exact: true })
-          .click(),
+        (async () => {
+          await inspector
+            .getByRole("button", { name: "Export selected", exact: true })
+            .click();
+          await confirmExport(page);
+        })(),
       ]);
       expect(studio.ok()).toBe(true);
       const image = join(project, "output", target + ".png");

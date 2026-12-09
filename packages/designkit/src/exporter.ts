@@ -235,26 +235,37 @@ async function inspect(runtime: Runtime, frames: Artboard[]) {
 export function inspectProject(
   project: string,
   check = false,
+  selector?: string,
 ): Promise<RegistryReport> {
   return withRuntime(project, async (runtime) => {
     const report = await registry(runtime);
-    const frames = artboards(report.projects.flatMap(({ pages }) => pages));
-    const inspections = check
-      ? frames.flatMap(
-          (frame) =>
-            frame.root.variants?.map(({ id }) => ({
-              ...frame,
-              variant: id,
-              selector: `${frame.selector}@${id}`,
-            })) ?? [frame],
-        )
-      : frames;
+    const selection = selector ? { frame: [selector] } : {};
+    const frames = selectedArtboards(report.projects, selection, report.errors);
+    const inspections =
+      check && !selector
+        ? frames.flatMap(
+            (frame) =>
+              frame.root.variants?.map(({ id }) => ({
+                ...frame,
+                variant: id,
+                selector: `${frame.selector}@${id}`,
+              })) ?? [frame],
+          )
+        : frames;
     for (const { frame, error } of await inspect(runtime, inspections)) {
-      if (error) report.errors.push(error);
+      if (error) {
+        report.errors.push(selector ? { ...error, selector } : error);
+        continue;
+      }
       if (frame.variant === frame.root.activeVariant)
         frame.root.nested = frame.nestedFrames;
       if (!check) continue;
-      for (const nested of frame.nestedFrames ?? []) {
+      const nestedFrames = selector
+        ? selectTargets(frame, selection, report.errors).flatMap(
+            ({ nested }) => (nested ? [nested] : (frame.nestedFrames ?? [])),
+          )
+        : (frame.nestedFrames ?? []);
+      for (const nested of nestedFrames) {
         if (nested.exportError) {
           report.errors.push(
             diagnostic("NESTED_BOUNDS", nested.exportError, {

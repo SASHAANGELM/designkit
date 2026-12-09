@@ -44,7 +44,7 @@ The starter config uses `src/designkit.root.tsx`. Both the starter and workspace
 
 - A Vite virtual module points to the configured entry file. Validate its canonical path inside the workspace. Discovery preserves JSX order, scopes duplicate IDs to their parent and reports the entry path with diagnostics. Studio reloads the app after workspace source changes.
 - Studio shell uses isolated frame iframes. The route `/render/<project>/<page>/<frame>` mounts the selected artboard. Studio applies scaling outside the render document, and the exporter captures the same route at native viewport dimensions. Headless export starts its own loopback server and closes the server and browser on completion.
-- Shared readiness contract: React root committed, fonts ready, local images decoded, custom async components may register readiness promises via a small hook/API (can defer hook until core works). Fail clearly on missing resources or timeout; do not wait for generic network idle as sole criterion. Disable animations/transitions for static capture, document time/random/network dependencies. Pin locale/timezone/browser version where feasible. No promise of pixel-identical output across OS.
+- Shared readiness requires a committed React artboard, ready fonts, and decoded images. Async artwork can call `useRenderReady(false)` to delay capture until it commits with `true` or unmounts. The shared render route reports pending artwork after 10 seconds and surfaces resource errors. Static capture disables animations and transitions. Pin locale, timezone, and browser version where feasible, and document dependencies on time, randomness, or network access. Rendering may vary across operating systems.
 - Root preview and export viewport equal root dimensions; nested frame captured in same parent context, not detached. Nested screenshot semantics: rectangular visible region, including composited background/overlays as browser renders; reject out-of-root or partially clipped nested bounds in MVP with explanation rather than silently producing wrong size. No support for rotated nested export bounds in MVP.
 
 ## Export pipeline
@@ -61,7 +61,7 @@ designkit migrate [directory] [--dry-run | --apply] [--json]
 designkit setup
 designkit studio [--port 4173] [--no-open]
 designkit list [--json]
-designkit check [--json]
+designkit check [--frame project/page/frame[@variant][/nested]] [--json]
 designkit export [--project field-notes | --page field-notes/social | --frame field-notes/social/launch]
   [--format png|jpeg|webp] [--scale 2] [--quality 90] [--force] [--watch] [--json]
 designkit export-status --frame field-notes/social/launch [--json]

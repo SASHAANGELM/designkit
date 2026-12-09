@@ -46,11 +46,16 @@ const exportInput = z
     quality: z.number().int().min(1).max(100).optional(),
     transparent: z.boolean().optional(),
     reveal: z.boolean().optional(),
+    dryRun: z.literal(true).optional(),
   })
   .refine(
     ({ selector, selectors, project, page, all }) =>
       [selector, selectors, project, page, all].filter(Boolean).length === 1,
     "Choose one export scope.",
+  )
+  .refine(
+    ({ dryRun, reveal }) => !dryRun || !reveal,
+    "Export previews cannot open the output folder.",
   );
 
 function json(response: ServerResponse, status: number, data: unknown) {

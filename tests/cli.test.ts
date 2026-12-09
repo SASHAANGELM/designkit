@@ -901,6 +901,63 @@ test("reports duplicate IDs within their own scopes", async () => {
   });
 });
 
+test("checks only the selected artwork and diagnoses invalid selectors", async () => {
+  await writeFile(
+    join(project, "designkit.root.tsx"),
+    `import { Root, Project, Page, Frame, Variant } from "@sashaangelm/designkit";
+    function BrokenArtwork() { throw new Error("Broken experiment"); }
+    export default function App() {
+      return <Root><Project id="test" name="Test"><Page id="graphics" name="Graphics">
+        <Frame id="card" name="Card" width={80} height={60} activeVariant="original">
+          <Variant id="original" name="Original">
+            <Frame id="mark" name="Mark" width={20} height={20} />
+            <Frame id="outside" name="Outside" width={100} height={20} />
+          </Variant>
+          <Variant id="broken" name="Broken" parent="original"><BrokenArtwork /></Variant>
+        </Frame>
+        <Frame id="plain" name="Plain" width={80} height={60} />
+      </Page></Project></Root>;
+    }`,
+  );
+  const card = "test/graphics/card";
+  const mark = card + "@original/mark";
+  const badBounds = card + "/outside";
+  const broken = card + "@broken";
+  expect(await invoke("check", "--frame", mark)).toMatchObject({
+    code: 0,
+    report: { ok: true, errors: [] },
+  });
+  expect(await invoke("check", "--frame", badBounds)).toMatchObject({
+    code: 1,
+    report: { errors: [{ code: "NESTED_BOUNDS", selector: badBounds }] },
+  });
+  expect(await invoke("check", "--frame", broken)).toMatchObject({
+    code: 1,
+    report: { errors: [{ code: "RENDER_FAILED", selector: broken }] },
+  });
+  expect(await invoke("check")).toMatchObject({
+    code: 1,
+    report: {
+      errors: expect.arrayContaining([
+        expect.objectContaining({ code: "RENDER_FAILED", selector: broken }),
+      ]),
+    },
+  });
+  for (const [selector, code] of [
+    [card + "@missing", "UNKNOWN_VARIANT"],
+    [card + "/missing", "UNKNOWN_FRAME"],
+  ]) {
+    expect(await invoke("check", "--frame", selector)).toMatchObject({
+      code: 1,
+      report: { errors: [{ code, selector }] },
+    });
+  }
+  expect(await invoke("check", "--frame", "../invalid")).toMatchObject({
+    code: 2,
+    report: { errors: [{ code: "INVALID_USAGE" }] },
+  });
+}, 30_000);
+
 test("preflights active and exact variants without changing the workspace", async () => {
   const path = "test/graphics/card";
   const active = path + "/mark";

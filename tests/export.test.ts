@@ -25,6 +25,59 @@ import { startServer } from "../packages/designkit/dist/server.js";
 
 const example = fileURLToPath(new URL("../examples/basic", import.meta.url));
 
+test("captures committed async artwork and reports a readiness timeout by selector", async () => {
+  const project = await mkdtemp(join(example, ".test-"));
+  try {
+    await writeFile(
+      join(project, "designkit.root.tsx"),
+      `import { useEffect, useState } from "react";
+import { Root, Project, Page, Frame, useRenderReady } from "@sashaangelm/designkit";
+function Artwork({ waitsForever = false }) {
+  const [ready, setReady] = useState(false);
+  useRenderReady(ready);
+  useEffect(() => {
+    if (!waitsForever) {
+      const timer = setTimeout(() => setReady(true), 700);
+      return () => clearTimeout(timer);
+    }
+  }, [waitsForever]);
+  return <div style={{ width: 40, height: 40, background: ready ? "#00ff00" : "#ff0000" }} />;
+}
+export default function App() {
+  return <Root><Project id="probe" name="Probe"><Page id="page" name="Page">
+    <Frame id="art" name="Artwork" width={40} height={40}><Artwork /></Frame>
+    <Frame id="stalled" name="Stalled" width={40} height={40}><Artwork waitsForever /></Frame>
+  </Page></Project></Root>;
+}`,
+    );
+    const [result, stalled] = await Promise.all([
+      exportProject(project, { frame: ["probe/page/art"] }),
+      exportProject(project, { frame: ["probe/page/stalled"] }),
+    ]);
+    expect(result.errors).toEqual([]);
+    const require = createRequire(
+      new URL("../packages/designkit/dist/cli.js", import.meta.url),
+    );
+    const sharp = require("sharp");
+    const pixel = await sharp(join(project, result.files[0].path))
+      .extract({ left: 20, top: 20, width: 1, height: 1 })
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    expect([...pixel]).toEqual([0, 255, 0]);
+    expect(stalled.errors).toEqual([
+      expect.objectContaining({
+        code: "RENDER_FAILED",
+        selector: "probe/page/stalled",
+        message: expect.stringContaining("Artwork did not become ready"),
+      }),
+    ]);
+    expect(stalled.files).toEqual([]);
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("renders local fonts and exports a transparent 1080px frame at 1x and 2x", async () => {
   const project = await mkdtemp(join(example, ".test-"));
   try {

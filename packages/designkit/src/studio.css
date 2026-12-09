@@ -392,7 +392,8 @@
     flex-wrap: wrap;
   }
 }
-.dk-search-dialog {
+.dk-search-dialog,
+.dk-export-preview {
   position: fixed;
   inset: min(14vh, 100px) 0 auto;
   width: min(760px, calc(100vw - 28px));
@@ -406,7 +407,8 @@
   color: #f0ecf6;
   box-shadow: 0 20px 64px #0009;
 }
-.dk-search-dialog::backdrop {
+.dk-search-dialog::backdrop,
+.dk-export-preview::backdrop {
   background: #141219b8;
 }
 .dk-search-input,

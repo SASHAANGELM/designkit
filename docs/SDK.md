@@ -65,6 +65,19 @@ Use normal React components and hooks inside an artboard. Import CSS from the de
 
 Project IDs are unique in the root. Page IDs are unique in their project. Artboard IDs are unique in a page. Nested frame IDs are unique across the containing artboard, including across multiple levels of JSX nesting. IDs match `[a-zA-Z0-9][a-zA-Z0-9_-]*`. Display names can contain Unicode and change independently of IDs. Select an artboard with `project/page/frame` or an identified nested frame with `project/page/frame/nested`. An anonymous frame acts as a layout container.
 
+### Wait for asynchronous artwork
+
+Fonts and images are checked automatically. If a component prepares artwork asynchronously, import `useRenderReady` from `@sashaangelm/designkit` and call it in the artwork component with `false` while it shows a loading state. Pass `true` in the same render that commits the final artwork.
+
+```tsx
+function Chart({ data }: { data: number[] | null }) {
+  useRenderReady(data !== null);
+  return data ? <Bars values={data} /> : <p>Preparing chart…</p>;
+}
+```
+
+Studio, `check`, and export share this signal. Every mounted component that signals it is still preparing can delay capture. Designkit reports the artboard or variant selector if artwork takes more than 10 seconds to become ready.
+
 ## Author frame history
 
 Use a stable literal ID for every artboard and variant. A top-level frame accepts direct `<Variant>` children. Fragments and arrays can group those declarations.
@@ -161,6 +174,7 @@ designkit list --json
 designkit threads list --json
 designkit threads reply <thread-id> --body-file <path> --json
 designkit check --json
+designkit check --frame workspace/main/blank@original --json
 designkit studio --no-open
 designkit studio --port 4173
 designkit export --all
@@ -176,6 +190,7 @@ designkit export --dry-run --frame field-notes/social/launch --json
 - `setup` downloads the Chromium headless shell pinned by the installed Playwright version. Installation can use a cached or mirrored download. Linux may require system libraries for Chromium. [Playwright browser setup](https://playwright.dev/docs/browsers)
 - `doctor` reports the local Node version, platform, architecture, and whether pinned Chromium launches.
 - `list` reports projects, pages, the entry file, artboards, and named nested frames. `check` additionally validates nested export bounds and renders every authored variant. Both launch headless Chromium to inspect rendered layouts and report definition and render errors.
+- `check --frame project/page/frame[@variant][/nested]` renders one artboard. Omit the variant to check the active artwork. An artboard selector checks all its nested bounds, and a nested selector checks only that crop. Workspace discovery still reports catalog errors.
 - `threads list` reads saved threads, pin coordinates, and replies without launching Chromium. Both open and resolved threads are included. `threads reply` reads up to 1,000 characters from a UTF-8 file and appends a reply labeled **Agent**. It preserves the thread's status.
 - `studio` starts a loopback server and opens the default browser. `--no-open` prints the URL for manual navigation.
 - `export` supports a workspace-wide batch, a project, a page, or repeatable `--frame` selectors. With no selector, it runs the same batch as `--all`. Project, page, and batch exports include active artboards and any nested frames with export presets in their active artwork.
@@ -210,6 +225,8 @@ npx designkit export --dry-run --frame field-notes/social/launch@v-a19c --json
 ```
 
 The JSON report includes a `plan` array with the selector, resolved `variant` when present, destination `path`, pixel dimensions, format, scale, and status. The statuses are `render`, `reuse`, and `blocked`. Errors identify invalid selectors, collisions, unsupported nested bounds, and existing untracked destinations. Preflight uses the same selection, naming, path, and cache checks as export. It may start Chromium for discovery and measurement. It writes no output directories, images, or workspace cache entries. Blocked exports produce a nonzero exit status. `--dry-run` and `--watch` are mutually exclusive.
+
+Studio opens the same preview from the header and inspector export buttons. Review the destinations, dimensions, and decisions before confirming. If some files are blocked, you can export the available files. Confirming checks the current workspace again before writing.
 
 ### Check export freshness
 

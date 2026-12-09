@@ -24,6 +24,7 @@ import type {
   RootInfo,
 } from "./render-types.js";
 import { WorkspaceSearch } from "./studio-search.js";
+import { ExportPreview } from "./studio-export-preview.js";
 import { ThreadPin, ThreadsPanel, useStudioThreads } from "./studio-threads.js";
 import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
 import {
@@ -475,9 +476,16 @@ type ExportRequest = ExportScope & {
   format?: ExportPreset["format"];
   scale?: number;
 };
-type StudioExport = { files: ExportReport["files"]; errors: string[] };
+type StudioExport = {
+  files: ExportReport["files"];
+  plan?: ExportReport["plan"];
+  errors: string[];
+};
 
-async function requestExport(options: ExportRequest): Promise<StudioExport> {
+async function requestExport(
+  options: ExportRequest,
+  dryRun = false,
+): Promise<StudioExport> {
   try {
     const response = await fetch("/api/export", {
       method: "POST",
@@ -488,7 +496,9 @@ async function requestExport(options: ExportRequest): Promise<StudioExport> {
             'meta[name="designkit-token"]',
           )?.content ?? "",
       },
-      body: JSON.stringify({ ...options, reveal: true }),
+      body: JSON.stringify(
+        dryRun ? { ...options, dryRun: true } : { ...options, reveal: true },
+      ),
     });
     const data = (await response.json()) as Partial<ExportReport> & {
       revealError?: string;
@@ -499,6 +509,7 @@ async function requestExport(options: ExportRequest): Promise<StudioExport> {
     if (data.revealError) errors.push(data.revealError);
     return {
       files: data.files ?? [],
+      plan: data.plan,
       errors: [...errors, ...(data.warnings ?? [])],
     };
   } catch (error) {
@@ -597,7 +608,7 @@ function Inspector({
   onOpenFrame,
   relationships,
   exporting,
-  runExport,
+  previewExport,
 }: {
   selectors: string[];
   selectionReady: boolean;
@@ -607,7 +618,10 @@ function Inspector({
   onOpenFrame?: () => void;
   relationships?: ReactNode;
   exporting: boolean;
-  runExport: (options: ExportRequest) => Promise<StudioExport>;
+  previewExport: (
+    options: ExportRequest,
+    onComplete: (result: StudioExport) => void,
+  ) => void;
 }) {
   const [format, setFormat] = useState<ExportPreset["format"] | "">("");
   const [scale, setScale] = useState("1");
@@ -650,11 +664,10 @@ function Inspector({
     return () => request.abort();
   }, [selectionKey, selectionReady, exporting]);
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (!canExport) return;
-    setResult(undefined);
-    setResult(await runExport({ selectors, ...settings }));
+    previewExport({ selectors, ...settings }, setResult);
   }
 
   const settings = format ? { format, scale: Number(scale) } : {};
@@ -898,6 +911,11 @@ function Studio() {
   const registry = useRef<HTMLIFrameElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [exportPreview, setExportPreview] = useState<{
+    result?: StudioExport;
+    confirm: () => void;
+  }>();
   const [headerResult, setHeaderResult] = useState<{
     label: string;
     result: StudioExport;
@@ -1513,14 +1531,26 @@ function Studio() {
     }
   }
 
-  async function exportFromHeader() {
-    if (!exportScope || exporting) return;
-    setHeaderResult(undefined);
-    const result = await runExport(exportScope);
-    setHeaderResult({
-      label: exportName ? `Export · ${exportName}` : exportLabel,
-      result,
+  function previewExport(
+    options: ExportRequest,
+    onComplete: (result: StudioExport) => void,
+  ) {
+    if (exporting || planning) return;
+    setPlanning(true);
+    const confirm = () => void runExport(options).then(onComplete);
+    setExportPreview({ confirm });
+    void requestExport(options, true).then((result) => {
+      setExportPreview((current) =>
+        current?.confirm === confirm ? { confirm, result } : current,
+      );
+      setPlanning(false);
     });
+  }
+
+  function exportFromHeader() {
+    if (!exportScope) return;
+    const label = exportName ? `Export · ${exportName}` : exportLabel;
+    previewExport(exportScope, (result) => setHeaderResult({ label, result }));
   }
 
   function stopAnimation() {
@@ -2341,6 +2371,14 @@ function Studio() {
           </div>
         )}
       </header>
+      {exportPreview && (
+        <ExportPreview
+          plan={exportPreview.result?.plan}
+          errors={exportPreview.result?.errors}
+          onClose={() => setExportPreview(undefined)}
+          onConfirm={exportPreview.confirm}
+        />
+      )}
       <main
         className={
           overview
@@ -2874,7 +2912,7 @@ function Studio() {
               nested={selectedNested}
               state={activeState}
               exporting={exporting}
-              runExport={runExport}
+              previewExport={previewExport}
               onOpenFrame={
                 !focused && frameKey && selectedKeys.length === 1
                   ? () => navigate("frame", frameKey)

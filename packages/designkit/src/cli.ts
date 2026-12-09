@@ -224,35 +224,58 @@ program
   });
 
 for (const command of ["list", "check"]) {
-  program
+  const inspection = program
     .command(command)
-    .option("--json", "Output a JSON report")
-    .action(async () => {
-      const result = await inspectProject(process.cwd(), command === "check");
-      if (!json) {
-        for (const project of result.projects) {
-          console.log(project.name);
-          for (const page of project.pages) {
-            console.log(`  ${page.name} (${page.source})`);
-            for (const root of page.frames) {
-              const selector = `${project.id}/${page.id}/${root.id}`;
-              const frames = [root, ...(root.nested ?? [])];
-              for (const [index, frame] of frames.entries()) {
-                const name = index === 0 ? selector : `${selector}/${frame.id}`;
-                const indent = index === 0 ? "    " : "      ";
-                const location = frame.declaration
-                  ? `  ${declarationLocation(frame.declaration)}`
-                  : "";
-                console.log(
-                  `${indent}${name}  ${frame.width}×${frame.height}${location}`,
-                );
-              }
+    .option("--json", "Output a JSON report");
+  if (command === "check")
+    inspection.option(
+      "--frame <selector>",
+      "Check one frame, variant, or nested frame",
+    );
+  inspection.action(async ({ frame }: { frame?: string }) => {
+    if (frame !== undefined) {
+      try {
+        validateSelection({ frame: [frame] });
+      } catch (error) {
+        report(
+          command,
+          { errors: [{ code: "INVALID_USAGE", message: String(error) }] },
+          2,
+        );
+        return;
+      }
+    }
+    const result = await inspectProject(
+      process.cwd(),
+      command === "check",
+      frame,
+    );
+    if (frame !== undefined) {
+      if (!json && !result.errors.length) console.log(`Checked ${frame}`);
+    } else if (!json) {
+      for (const project of result.projects) {
+        console.log(project.name);
+        for (const page of project.pages) {
+          console.log(`  ${page.name} (${page.source})`);
+          for (const root of page.frames) {
+            const selector = `${project.id}/${page.id}/${root.id}`;
+            const frames = [root, ...(root.nested ?? [])];
+            for (const [index, frame] of frames.entries()) {
+              const name = index === 0 ? selector : `${selector}/${frame.id}`;
+              const indent = index === 0 ? "    " : "      ";
+              const location = frame.declaration
+                ? `  ${declarationLocation(frame.declaration)}`
+                : "";
+              console.log(
+                `${indent}${name}  ${frame.width}×${frame.height}${location}`,
+              );
             }
           }
         }
       }
-      report(command, result);
-    });
+    }
+    report(command, result);
+  });
 }
 
 program
