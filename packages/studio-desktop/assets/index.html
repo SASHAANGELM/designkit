@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'"
+    />
+    <title>Designkit Studio</title>
+    <link rel="stylesheet" href="./shell.css" />
+  </head>
+  <body>
+    <header>
+      <label for="repositories">Repository</label>
+      <select id="repositories" disabled>
+        <option value="">Select a folder</option>
+      </select>
+      <button data-action="add" type="button">Add Folder</button>
+      <select id="folder-actions" aria-label="Folder actions" disabled>
+        <option value="">Folder actions</option>
+        <option value="retry">Retry</option>
+        <option value="restart">Restart Studio</option>
+        <option value="locate">Locate Folder</option>
+        <option value="remove">Remove from Studio</option>
+      </select>
+    </header>
+    <div class="feedback">
+      <span id="status" role="status"
+        >Choose a prepared Designkit workspace.</span
+      >
+      <span id="error" role="alert"></span>
+    </div>
+    <script type="module" src="../dist/shell.js"></script>
+  </body>
+</html>

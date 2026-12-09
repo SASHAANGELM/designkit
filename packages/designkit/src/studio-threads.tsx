@@ -1,4 +1,5 @@
 import { rowNeighbor } from "./studio-navigation.js";
+import type { FeedbackDraft } from "./studio-desktop-state.js";
 import type { KeyboardEvent } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
@@ -222,6 +223,7 @@ export function ThreadsPanel({
   onToggleSection,
   selected,
   draft,
+  recoveredDraft,
   placing,
   moving,
   store,
@@ -245,6 +247,7 @@ export function ThreadsPanel({
   onToggleSection: (status: ThreadGroup) => void;
   selected?: DesignThread;
   draft?: ThreadAnchor;
+  recoveredDraft?: FeedbackDraft;
   placing: boolean;
   moving: boolean;
   store: ReturnType<typeof useStudioThreads>;
@@ -805,6 +808,8 @@ export function ThreadsPanel({
                   <span className="sr-only">Opening comment</span>
                   <textarea
                     name="text"
+                    data-studio-draft="opening"
+                    defaultValue={recoveredDraft?.opening}
                     placeholder="Write a comment…"
                     className={textareaClass}
                     maxLength={commentTextLimit}
@@ -896,6 +901,11 @@ export function ThreadsPanel({
                   <ThreadConversation
                     key={selected.id}
                     selected={selected}
+                    recovered={
+                      recoveredDraft?.threadId === selected.id
+                        ? recoveredDraft
+                        : undefined
+                    }
                     latest={latest}
                     stale={stale}
                     busy={store.busy}
@@ -1209,6 +1219,7 @@ function ThreadPopup({
 
 function ThreadConversation({
   selected,
+  recovered,
   latest,
   stale,
   busy,
@@ -1216,18 +1227,17 @@ function ThreadConversation({
   onSaved,
 }: {
   selected: DesignThread;
+  recovered?: FeedbackDraft;
   latest?: DesignThread;
   stale: boolean;
   busy: boolean;
   save: ReturnType<typeof useStudioThreads>["save"];
   onSaved: (thread: DesignThread) => void;
 }) {
-  const [text, setText] = useState("");
-  const [editing, setEditing] = useState<{
-    id: string;
-    original: string;
-    text: string;
-  }>();
+  const [text, setText] = useState(recovered?.reply ?? "");
+  const [editing, setEditing] = useState<FeedbackDraft["edit"]>(
+    recovered?.edit,
+  );
   const [deleting, setDeleting] = useState<{ id: string; text: string }>();
   const [loadedRevision, setLoadedRevision] = useState(selected.revision);
   if (loadedRevision !== selected.revision) {
@@ -1339,6 +1349,8 @@ function ThreadConversation({
                         autoFocus
                         className={textareaClass}
                         maxLength={commentTextLimit}
+                        data-studio-draft="edit"
+                        data-comment={comment.id}
                         data-saved-text={editing.original.replace(
                           /\r\n?/g,
                           "\n",
@@ -1430,6 +1442,7 @@ function ThreadConversation({
           <span className="sr-only">Reply</span>
           <textarea
             placeholder="Write a reply…"
+            data-studio-draft="reply"
             value={text}
             onChange={(event) => setText(event.target.value)}
             className={textareaClass}

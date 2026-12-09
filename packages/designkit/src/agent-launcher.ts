@@ -26,6 +26,7 @@ export async function createAgentLauncher(
   let settings: z.infer<typeof launcherSchema> | undefined;
   let error: string | undefined;
   let running = false;
+  let idle = Promise.resolve();
   try {
     const info = await lstat(settingsPath);
     if (!info.isFile() || info.size > 16384)
@@ -54,6 +55,10 @@ export async function createAgentLauncher(
       throw new ThreadConflict("Select each thread once.");
 
     running = true;
+    let complete!: () => void;
+    idle = new Promise<void>((resolve) => {
+      complete = resolve;
+    });
     error = undefined;
     let directory: string | undefined;
     try {
@@ -89,17 +94,21 @@ export async function createAgentLauncher(
         stdio: "inherit",
       });
       let spawned = false;
-      child.once("close", (code, signal) => {
+      child.once("close", async (code, signal) => {
         if (!spawned) return;
         if (signal || code !== 0)
           error =
             "The agent launcher ended with " +
             (signal ?? "exit code " + code) +
             ".";
-        running = false;
-        void rm(briefDirectory, { recursive: true, force: true }).catch(() => {
+        try {
+          await rm(briefDirectory, { recursive: true, force: true });
+        } catch {
           error ??= "Could not remove the temporary agent brief.";
-        });
+        } finally {
+          running = false;
+          complete();
+        }
       });
       await new Promise<void>((resolve, reject) => {
         child.once("spawn", () => {
@@ -109,8 +118,12 @@ export async function createAgentLauncher(
         child.once("error", reject);
       });
     } catch (failure) {
-      running = false;
-      if (directory) await rm(directory, { recursive: true, force: true });
+      try {
+        if (directory) await rm(directory, { recursive: true, force: true });
+      } finally {
+        running = false;
+        complete();
+      }
       if (failure instanceof ThreadConflict) throw failure;
       error =
         "Could not start the configured agent launcher. Check its executable path and permissions.";
@@ -119,5 +132,5 @@ export async function createAgentLauncher(
     return status();
   }
 
-  return { status, launch };
+  return { status, launch, whenIdle: () => idle };
 }

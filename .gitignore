@@ -7,3 +7,5 @@ outputs/
 coverage/
 *.tgz
 .DS_Store
+
+/packages/studio-desktop/out/

@@ -13,7 +13,9 @@ git tag -a v0.6.1 -m "Release 0.6.1"
 git push origin v0.6.1
 ```
 
-The tag supplies the version for both package manifests and the starter's SDK pin in the runner checkout. The CLI reads its version from its package manifest. The workflow tests and packs that checkout, then publishes the SDK followed by the initializer using OIDC. Ordinary pushes to `main` run CI without publishing. Existing tags point to the commits they originally tagged. A tag for an earlier commit does not pick up this workflow when it is added to `main`.
+The tag supplies the version for both package manifests and the starter's SDK pin in the runner checkout. The CLI reads its version from its package manifest. The workflow tests and packs that checkout, then publishes the SDK followed by the initializer using OIDC.
+
+Branch pushes and pull requests run verification. Pushing a new stable version tag or updating one to point to a different commit triggers release from the tagged commit. For a failed release whose version is still unused on npm, you can move the tag to the fix commit and push the updated tag. Keep tags for published versions on their original commits.
 
 ## Prepare a release locally
 

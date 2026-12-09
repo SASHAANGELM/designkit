@@ -1,0 +1,35 @@
+{
+  "name": "@sashaangelm/studio-desktop",
+  "productName": "Designkit Studio",
+  "version": "0.6.1",
+  "private": true,
+  "license": "MIT",
+  "description": "Local Studio for Designkit workspaces.",
+  "author": "Designkit contributors",
+  "homepage": "https://github.com/SASHAANGELM/designkit",
+  "type": "module",
+  "main": "dist/main.js",
+  "files": [
+    "dist",
+    "assets"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "electron .",
+    "package": "node package.mjs",
+    "make": "node package.mjs --make"
+  },
+  "dependencies": {
+    "@sashaangelm/designkit": "workspace:*",
+    "playwright": "1.65.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@electron-forge/core": "8.0.1",
+    "@electron-forge/maker-base": "8.0.1",
+    "@electron-forge/maker-deb": "8.0.1",
+    "electron": "45.7.0"
+  }
+}

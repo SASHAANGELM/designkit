@@ -34,6 +34,12 @@ import {
   historyLayout,
 } from "./studio-history.js";
 import { directionalNeighbor, rowNeighbor } from "./studio-navigation.js";
+import {
+  desktop,
+  readTemporaryView,
+  saveTemporaryView,
+} from "./studio-desktop-state.js";
+import type { FeedbackDraft } from "./studio-desktop-state.js";
 import { gridPlacements, layoutFlow } from "./studio-flow-layout.js";
 import type { Bounds, Placement } from "./studio-flow-layout.js";
 import {
@@ -625,6 +631,7 @@ function Inspector({
 }) {
   const [format, setFormat] = useState<ExportPreset["format"] | "">("");
   const [scale, setScale] = useState("1");
+  const [editorError, setEditorError] = useState<string>();
   const [result, setResult] = useState<StudioExport>();
   const [freshness, setFreshness] = useState<ExportStatus[] | null>();
   const selected = nested ?? frame;
@@ -663,6 +670,34 @@ function Inspector({
       });
     return () => request.abort();
   }, [selectionKey, selectionReady, exporting]);
+
+  async function openEditor(event: MouseEvent<HTMLAnchorElement>) {
+    if (!desktop || !declaration) return;
+    event.preventDefault();
+    setEditorError(undefined);
+    try {
+      const response = await fetch("/api/editor", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-designkit-token":
+            document.querySelector<HTMLMetaElement>(
+              'meta[name="designkit-token"]',
+            )?.content ?? "",
+        },
+        body: JSON.stringify(declaration),
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(
+          result.errors?.[0]?.message ??
+            "Could not open the source in VS Code.",
+        );
+      }
+    } catch (error) {
+      setEditorError(error instanceof Error ? error.message : String(error));
+    }
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -763,6 +798,7 @@ function Inspector({
                             " no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-studio-accent"
                           }
                           href={editorUrl(declaration)}
+                          onClick={openEditor}
                           aria-label="Open in editor"
                         >
                           <Icon name="editor" />
@@ -790,6 +826,11 @@ function Inspector({
               </dd>
             </div>
           </dl>
+          {editorError && (
+            <p className={diagnosticTextClass} role="alert">
+              {editorError}
+            </p>
+          )}
           {error && (
             <p className={diagnosticTextClass} role="alert">
               {error}
@@ -923,6 +964,10 @@ function Studio() {
   const [report, setReport] = useState<RenderState>();
   const [renders, setRenders] = useState<Record<string, RenderState>>({});
   const [route, setRoute] = useState(readLocation);
+  const [temporary] = useState(readTemporaryView);
+  const restoredCamera = useRef(temporary?.camera);
+  const pendingDraft = useRef(temporary?.draft);
+  const [recoveredDraft, setRecoveredDraft] = useState<FeedbackDraft>();
   const [comparison, setComparison] = useState<[string, string]>();
   const comparisonCenter = useRef<Point>({ x: 0, y: 0 });
   const historyFocus = useRef(false);
@@ -1262,16 +1307,107 @@ function Studio() {
     };
   }
 
+  const registryReady =
+    report?.status === "ready" && !report.registry?.errors.length;
+  const missingDestination =
+    registryReady &&
+    selectors.some((key) => {
+      const {
+        project: projectId,
+        page: pageId,
+        frame: frameId,
+        variant,
+        nested,
+      } = splitFrameSelector(key);
+      const target = projects.find(({ id }) => id === projectId);
+      if (!target) return true;
+      if (destination === "project") return false;
+      const page = target.pages.find(({ id }) => id === pageId);
+      if (!page) return true;
+      if (!frameId) return destination === "frame";
+      const frame = page.frames.find(({ id }) => id === frameId);
+      return (
+        !frame ||
+        Boolean(variant && !frame.variants?.some(({ id }) => id === variant)) ||
+        Boolean(
+          nested &&
+          focused &&
+          activeState?.status === "ready" &&
+          !selectedNested,
+        )
+      );
+    });
+
+  useEffect(() => {
+    if (!desktop || !missingDestination) return;
+    pendingDraft.current = undefined;
+    restoredCamera.current = undefined;
+    navigate("home", "", true);
+  }, [missingDestination]);
+
+  useEffect(() => {
+    const draft = pendingDraft.current;
+    if (!draft || !registryReady || missingDestination) return;
+    if (draft.threadId && !threadStore.threads) return;
+    const thread = viewThreads.find(({ id }) => id === draft.threadId);
+    const anchor = draft.anchor;
+    const attachment = anchor && describeThread(anchor);
+    if (anchor && attachment?.warning === "Waiting for the frame preview.")
+      return;
+    pendingDraft.current = undefined;
+    if (anchor && attachment?.point) {
+      setThreadDraft(anchor);
+      setMovingThread(Boolean(draft.moving && thread));
+    }
+    if (thread) setSelectedThread(thread);
+    if (thread || attachment?.point) setRecoveredDraft(draft);
+  }, [
+    registryReady,
+    missingDestination,
+    threadStore.threads,
+    activeState,
+    viewThreads,
+  ]);
+
+  useEffect(() => {
+    if (!desktop || !registryReady || missingDestination) return;
+    const save = () => {
+      if (
+        !pendingDraft.current &&
+        document.querySelector("[data-canvas-world]")
+      ) {
+        saveTemporaryView(
+          comparing ? undefined : (viewTarget.current ?? view),
+          threadDraft,
+          threadId,
+          movingThread,
+        );
+      }
+    };
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, [
+    registryReady,
+    missingDestination,
+    view,
+    threadDraft,
+    threadId,
+    movingThread,
+    comparing,
+  ]);
+
   function clearThreadSelection() {
     pendingPagePin.current = undefined;
     cancelThreadPlacement();
     setSelectedThread(undefined);
+    setRecoveredDraft(undefined);
   }
 
   function cancelThreadPlacement() {
     setPlacingThread(false);
     setThreadDraft(undefined);
     setMovingThread(false);
+    setRecoveredDraft(undefined);
   }
 
   function toggleThreads() {
@@ -1648,6 +1784,15 @@ function Studio() {
     if (lastFit.current === fitKey) return;
     const animate = lastFit.current !== undefined;
     lastFit.current = fitKey;
+    if (
+      restoredCamera.current &&
+      !missingDestination &&
+      (!nestedId || selectedNested)
+    ) {
+      moveView(restoredCamera.current, false);
+      restoredCamera.current = undefined;
+      return;
+    }
     const pin = pendingPagePin.current;
     if (pin && pin.selector === pageKey && (pin.layout ?? "grid") === layout) {
       pendingPagePin.current = undefined;
@@ -2514,9 +2659,21 @@ function Studio() {
                         Compare variants
                       </Button>
                       <CopyButton
-                        label="Copy variant link"
-                        hint="Copy direct link to this variant"
-                        text={variantLink(`${activeKey}@${defaultCard.id}`)}
+                        label={
+                          desktop
+                            ? "Copy variant selector"
+                            : "Copy variant link"
+                        }
+                        hint={
+                          desktop
+                            ? "Copy the exact variant selector"
+                            : "Copy direct link to this variant"
+                        }
+                        text={
+                          desktop
+                            ? `${activeKey}@${defaultCard.id}`
+                            : variantLink(`${activeKey}@${defaultCard.id}`)
+                        }
                       />
                     </>
                   )}
@@ -2791,6 +2948,7 @@ function Studio() {
                         aria-hidden="true"
                         className="studio-thread-pin pointer-events-none"
                         data-draft=""
+                        data-unsaved-pin=""
                         style={{
                           left: view.x + point.x * view.scale,
                           top: view.y + point.y * view.scale,
@@ -2848,6 +3006,7 @@ function Studio() {
                 onToggleSection={toggleThreadSection}
                 selected={selectedThread}
                 draft={threadDraft}
+                recoveredDraft={recoveredDraft}
                 placing={placingThread}
                 moving={movingThread}
                 store={threadStore}
