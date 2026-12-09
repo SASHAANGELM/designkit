@@ -173,7 +173,7 @@ The first command previews the changes. Use `--apply` when you’re ready to wri
 
 - **Chromium reports missing libraries on Linux.** From the Designkit repository root, run `pnpm --filter @sashaangelm/designkit exec playwright install-deps chromium`. [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)
 - **A frame ID is hard to find.** Run `npm run list -- --json` in a generated project to see selectors and frame declarations with file, line, and column where available.
-- **Working on Designkit itself?** From the repository root, run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`. Run `node scripts/benchmark.mjs` after building to measure 1, 10, and 100 frame exports on your machine. [Technical design](docs/TECHNICAL_DESIGN.md) · [Requirements](docs/PRD.md) · [Milestone tasks](docs/tasks/README.md) · [Implementation decisions](docs/DECISIONS.md)
+- **Working on Designkit itself?** CI runs `pnpm lint` and `pnpm test:unit`. For full local verification, run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`. Run `node scripts/benchmark.mjs` after building to measure 1, 10, and 100 frame exports on your machine. [Technical design](docs/TECHNICAL_DESIGN.md) · [Requirements](docs/PRD.md) · [Milestone tasks](docs/tasks/README.md) · [Implementation decisions](docs/DECISIONS.md)
 
 Designkit executes project code, so run it in repositories you trust. Preview and export use the same rendering code. Browser and font rendering can vary by operating system.
 

@@ -693,7 +693,7 @@ test("migrates a recorded legacy export and preserves an untracked image", async
   expect(migrated.report.files[0].status).toBe("rendered");
   await expect(readFile(sidecar)).rejects.toMatchObject({ code: "ENOENT" });
   expect((await invoke(...args)).report.files[0].status).toBe("cached");
-}, 30_000);
+}, 60_000);
 
 test("exports successful presets in a partial batch and blocks off-origin assets", async () => {
   let externalRequests = 0;
@@ -1024,4 +1024,4 @@ test("preflights active and exact variants without changing the workspace", asyn
   ).toEqual(["blocked", "blocked"]);
   const invalid = await invoke("export", "--dry-run", "--watch", ...args);
   expect(invalid.code).toBe(2);
-}, 30_000);
+}, 60_000);

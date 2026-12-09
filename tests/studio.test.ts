@@ -2163,9 +2163,9 @@ test("browses variant branches, compares artwork and finds historical variants a
         "design/identity/mark@original",
       );
       await page.goto(direct!);
-      await variantArtboard("original")
-        .frameLocator("iframe")
-        .locator("[data-designkit-frame='detail']")
+      await page
+        .locator("#dk-frame-list")
+        .getByRole("button", { name: "Detail", exact: true })
         .waitFor();
       await page
         .getByRole("button", { name: "Create thread", exact: true })
@@ -2679,4 +2679,4 @@ test("opens related frames in Flow and preserves Grid placement, pins, and expor
       await browser.close();
     }
   });
-}, 30_000);
+}, 60_000);

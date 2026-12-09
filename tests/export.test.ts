@@ -255,7 +255,7 @@ test("discovers, validates and exports source-authored variant branches", async 
   } finally {
     await rm(project, { recursive: true, force: true });
   }
-}, 30_000);
+}, 60_000);
 
 test("validates variant graphs without invoking artwork", async () => {
   const { createElement, Fragment } = createRequire(

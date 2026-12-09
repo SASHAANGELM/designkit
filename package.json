@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
+    "test:unit": "vitest run packages/designkit/test/ tests/flow-layout.test.ts tests/migrations.test.ts tests/threads.test.ts tests/workspace.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
