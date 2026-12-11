@@ -2775,3 +2775,130 @@ test("opens related frames in Flow and preserves Grid placement, pins, and expor
     }
   });
 }, 60_000);
+
+test("shows group boundaries, sidebar membership and frame details in Flow", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const source = await readFile(
+      join(project, "src/relationships.example.tsx"),
+      "utf8",
+    );
+    await writeFile(
+      join(project, "src/designkit.root.tsx"),
+      source.replace(
+        "relationships={",
+        'groups={[{ id: "entry", name: "Entry screens", frames: ["login", "login-sso"] }]} relationships={',
+      ),
+    );
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        reducedMotion: "reduce",
+        viewport: { width: 1440, height: 900 },
+      });
+      await page.goto(origin + "/?view=page&frame=northstar/product");
+      const boundary = page.locator('[data-frame-group="entry"]');
+      await boundary.getByText("2 frames", { exact: true }).waitFor();
+      const list = page.getByRole("list", { name: "Entry screens" });
+      const login = list.getByRole("button", { name: "Login", exact: true });
+      await login.click();
+      expect(new URL(page.url()).searchParams.get("frame")).toBe(
+        "northstar/product/login",
+      );
+      expect(await boundary.getAttribute("data-selected")).toBe("true");
+      expect(
+        await page
+          .getByRole("region", { name: "Group", exact: true })
+          .getByText("Entry screens")
+          .isVisible(),
+      ).toBe(true);
+      expect(await page.locator("[data-connectors] g").count()).toBe(6);
+      await page.getByRole("button", { name: "Grid", exact: true }).click();
+      expect(await boundary.count()).toBe(0);
+      expect(await login.isVisible()).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  });
+}, 30_000);
+
+test("follows cross-page links in both directions and selects the exact remote frame", async () => {
+  await withStudio(async ({ project, origin }) => {
+    const source = await readFile(
+      join(project, "src/relationships.example.tsx"),
+      "utf8",
+    );
+    await writeFile(
+      join(project, "src/designkit.root.tsx"),
+      source
+        .replace(
+          "relationships={[",
+          `relationships={[
+      { kind: "flow", from: "login", to: "archive", toPage: "archive" },
+      { kind: "flow", from: "dashboard", to: "archive", toPage: "archive" },
+      { kind: "flow", from: "dashboard", to: "login", toPage: "billing" },`,
+        )
+        .replace(
+          '<Page id="archive" name="Archive">',
+          '<Page id="billing" name="Billing"><Frame id="login" name="Payment details" width={440} height={260} /></Page><Page id="archive" name="Archive">',
+        ),
+    );
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage({
+        reducedMotion: "reduce",
+        viewport: { width: 1440, height: 900 },
+      });
+      await page.goto(origin + "/?view=page&frame=northstar/product/dashboard");
+      const canvas = page.getByRole("region", { name: /^Design canvas/ });
+      const outgoing = canvas.locator('[data-page-link="outgoing"]');
+      const inspector = page.getByRole("complementary", { name: "Inspector" });
+      const selector = () => new URL(page.url()).searchParams.get("frame");
+      await expect.poll(() => outgoing.count()).toBe(3);
+      expect(await canvas.locator("[data-connectors] g").count()).toBe(6);
+      await page.getByRole("button", { name: "Grid", exact: true }).click();
+      expect(await outgoing.count()).toBe(0);
+      await page.getByRole("button", { name: "Flow", exact: true }).click();
+      const dashboard = canvas.locator('[data-artboard="dashboard"]');
+      const toBilling = canvas.getByRole("button", {
+        name: "To Billing, Payment details (linked to Dashboard)",
+      });
+      expect((await toBilling.boundingBox())!.x).toBeGreaterThan(
+        (await dashboard.boundingBox())!.x +
+          (await dashboard.boundingBox())!.width,
+      );
+      await toBilling.press("Enter");
+      expect(selector()).toBe("northstar/billing/login");
+      await expect
+        .poll(() =>
+          canvas.locator('[data-artboard="login"]').getAttribute("data-active"),
+        )
+        .toBe("true");
+      const fromDashboard = canvas.getByRole("button", {
+        name: "From Product flows, Dashboard (linked to Payment details)",
+      });
+      const fromBox = (await fromDashboard.boundingBox())!;
+      expect(fromBox.x + fromBox.width).toBeLessThan(
+        (await canvas.locator('[data-artboard="login"]').boundingBox())!.x,
+      );
+      await fromDashboard.click();
+      expect(selector()).toBe("northstar/product/dashboard");
+      await inspector
+        .getByRole("list", { name: "Leads to other pages" })
+        .getByRole("button", { name: "Archive Archive" })
+        .click();
+      expect(selector()).toBe("northstar/archive/archive");
+      const incoming = canvas.locator('[data-page-link="incoming"]');
+      await expect.poll(() => incoming.count()).toBe(2);
+      const [first, second] = await Promise.all(
+        (await incoming.all()).map((link) => link.boundingBox()),
+      );
+      expect(first!.y + first!.height).toBeLessThan(second!.y);
+      await incoming.getByText("Login", { exact: true }).click();
+      expect(selector()).toBe("northstar/product/login");
+      await page.goBack();
+      expect(selector()).toBe("northstar/archive/archive");
+    } finally {
+      await browser.close();
+    }
+  });
+}, 30_000);

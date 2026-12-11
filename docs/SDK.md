@@ -112,7 +112,7 @@ Keep shared components, CSS, and assets stable or isolate changes to preserve ol
 
 ## Connect frames on a page
 
-Set `relationships` on `<Page>` with top-level frame IDs from that page.
+Set `relationships` on `<Page>` with top-level frame IDs. Omit `toPage` for relationships within the current page.
 
 ```tsx
 <Page
@@ -133,9 +133,44 @@ Set `relationships` on `<Page>` with top-level frame IDs from that page.
 
 Studio opens the page in **Flow**, with arrows for directed links and dashed lines for siblings. Return links may form cycles. Siblings sit next to each other and each has its own frame selector, export, and optional variant history. Use `<Variant>` when revisions belong inside a single frame. **Grid** uses the regular page layout and honors authored `x` and `y` coordinates. Select a frame and use **Relationships** in the inspector to find and reveal connected frames. Add or remove relationships in source.
 
-Frame pins follow their frames in either layout. Canvas pins open in the layout where they were placed. If all relationships are removed, move a Flow page pin from **Unattached** to reattach its thread.
+Declare optional `groups` on `<Page>` to lay out related frames as a unit:
 
-`list --json` includes relationships on pages that declare them. `check` reports malformed links, duplicates, self-links, and references to unavailable frames. Endpoints use frame IDs. Nested frames, variant selectors, and links across pages are outside this API. Relationships affect the Studio canvas and stay outside exported artwork. See the [Northstar example](../examples/basic/src/relationships.example.tsx) for a branch with four destinations.
+```tsx
+<Page
+  id="storefront"
+  name="Storefront"
+  groups={[
+    { id: "catalog", name: "Catalog", frames: ["desktop", "mobile", "list"] },
+    {
+      id: "product",
+      name: "Product details",
+      frames: ["assortment", "flavor"],
+    },
+  ]}
+  relationships={[
+    { kind: "flow", from: "list", to: "assortment" },
+    { kind: "flow", from: "assortment", to: "flavor" },
+  ]}
+>
+  {/* Top-level Frame declarations */}
+</Page>
+```
+
+Each group uses its internal relationships for layout. Studio places the measured group alongside standalone frames and other groups, and draws connections between their original frame endpoints. Group IDs are unique on the page, and each top-level frame can belong to one group. Grid keeps its regular placement. Group membership appears in `list --json` and leaves frame selectors and exports unchanged.
+
+For a flow that continues on another page in the same project, declare a directed link on the source page:
+
+```tsx
+relationships={[
+  { kind: "flow", from: "cart", toPage: "checkout", to: "contact" },
+]}
+```
+
+The source frame gets a **To** control on its right in Flow. The destination frame gets a **From** control on its left. Select either control to open the remote page with the exact frame selected. The inspector also lists incoming and outgoing page links for the selected frame. Declare each relationship once. Several frames can link to the same destination, and one frame can link to multiple pages or frames.
+
+Frame pins follow their frames in either layout. Canvas pins open in the layout where they were placed. If a page no longer has a Flow layout, move its Flow page pin from **Unattached** to reattach its thread.
+
+`list --json` includes relationships on pages that declare them. `check` reports malformed links, duplicates, self-links, and references to unavailable pages or frames. Relationship endpoints use top-level frame IDs. Relationships affect Studio placement and navigation. See the [Northstar example](../examples/basic/src/relationships.example.tsx) for a branch with four destinations.
 
 ## Configure a project
 

@@ -39,11 +39,24 @@ export const namedSchema = z.object({
   name: z.string().min(1),
 });
 
-export const frameRelationshipSchema = z.strictObject({
-  kind: z.enum(["flow", "sibling"]),
-  from: idSchema,
-  to: idSchema,
-});
+export const frameGroupSchema = namedSchema
+  .extend({
+    frames: z.array(idSchema).min(1),
+  })
+  .strict();
+
+export type FrameGroup = z.infer<typeof frameGroupSchema>;
+
+const relationshipEndpoints = { from: idSchema, to: idSchema };
+
+export const frameRelationshipSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("flow"),
+    ...relationshipEndpoints,
+    toPage: idSchema.optional(),
+  }),
+  z.strictObject({ kind: z.literal("sibling"), ...relationshipEndpoints }),
+]);
 
 export type FrameRelationship = z.infer<typeof frameRelationshipSchema>;
 

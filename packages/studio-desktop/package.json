@@ -1,7 +1,7 @@
 {
   "name": "@sashaangelm/studio-desktop",
   "productName": "Designkit Studio",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "license": "MIT",
   "description": "Local Studio for Designkit workspaces.",

@@ -550,7 +550,7 @@
   color: var(--color-studio-accent);
 }
 
-.dk-relationship-legend span:last-child svg,
+.dk-relationship-legend [data-kind="sibling"] svg,
 .dk-relationship-inspector [data-kind="sibling"] > svg:first-child {
   color: var(--color-studio-stale);
 }
@@ -651,4 +651,209 @@
 .dk-relationship-group svg:last-child {
   transform: rotate(-90deg);
   color: var(--color-studio-muted);
+}
+
+.dk-frame-group {
+  position: absolute;
+  pointer-events: none;
+  border: calc(1px / var(--canvas-scale)) solid #5c536c;
+  border-radius: min(24px, calc(10px / var(--canvas-scale)));
+  background: #a890e70b;
+  color: #e0d4f4;
+  overflow: hidden;
+}
+
+.dk-frame-group[data-selected="true"] {
+  border-color: #9a85c0;
+  background: #a890e715;
+}
+
+.dk-frame-group header {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  height: min(96px, calc(36px / var(--canvas-scale)));
+  padding-inline: 0.9em;
+  border-bottom: calc(1px / var(--canvas-scale)) solid #b29bd52e;
+  background: #a890e716;
+  font-size: min(64px, calc(13px / var(--canvas-scale)));
+}
+
+.dk-frame-group header svg {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+.dk-frame-group header strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dk-frame-group header span {
+  margin-left: auto;
+  white-space: nowrap;
+  color: #c2b5d1;
+  font-size: 0.85em;
+}
+
+[data-grouped] [data-artboard-label] {
+  padding-bottom: min(8px, calc(16px * var(--canvas-scale)));
+  font-size: min(11px, calc(44px * var(--canvas-scale)));
+  line-height: 1.35;
+}
+
+.dk-frame-group-tree h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 7px 0 3px;
+  padding-inline: 7px;
+  font-size: 12px;
+  font-weight: 625;
+  color: #e0d4f4;
+}
+
+.dk-frame-group-tree > ul {
+  padding-inline-start: 14px;
+}
+
+.dk-frame-group-inspector strong {
+  display: block;
+  margin-top: 5px;
+}
+
+.dk-frame-group-inspector p {
+  margin: 3px 0 0;
+  color: var(--color-studio-muted);
+}
+
+.dk-relationship-legend [data-kind="page"] svg,
+.dk-page-link,
+.dk-page-link-inspector {
+  --page-link-accent: #8ed4e5;
+  color: var(--page-link-accent);
+}
+
+.dk-page-link .dk-connectors {
+  color: inherit;
+}
+
+.dk-page-link .dk-connectors polyline {
+  stroke-dasharray: calc(4px / var(--canvas-scale));
+}
+
+.dk-page-link button {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding-inline: 0.8em;
+  border: calc(1px / var(--canvas-scale)) solid #42636e;
+  border-radius: min(16px, calc(7px / var(--canvas-scale)));
+  background: #202e35;
+  color: inherit;
+  text-align: left;
+  font-size: min(38px, calc(13px / var(--canvas-scale)));
+  cursor: pointer;
+  box-shadow: 0 0.3em 0.9em #11111960;
+}
+
+.dk-page-link button:disabled {
+  cursor: default;
+}
+
+.dk-page-link[data-selected="true"] button,
+.dk-page-link button:hover,
+.dk-page-link button:focus-visible {
+  border-color: var(--page-link-accent);
+}
+
+.dk-page-link button:hover {
+  background: #2b414b;
+}
+
+.dk-page-link button > svg {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+}
+
+.dk-page-link button > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.dk-page-link button small,
+.dk-page-link button strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+
+.dk-page-link button small {
+  color: #a9c8d1;
+  font-size: 0.85em;
+}
+
+.dk-page-link button strong {
+  color: #e2f4f8;
+  font-weight: 650;
+}
+
+.dk-page-link-inspector h3,
+.dk-flow-pages h2 {
+  color: var(--color-studio-muted);
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.dk-page-link-inspector ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dk-page-link-inspector button[data-variant="plain"] {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px;
+  border-radius: 4px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.dk-page-link-inspector button:enabled:hover {
+  background: #202e35;
+}
+
+.dk-page-link-inspector button > svg {
+  flex: none;
+  color: #82b0be;
+}
+
+.dk-page-link-inspector small {
+  display: block;
+  color: var(--color-studio-muted);
+}
+
+.dk-flow-pages {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 24%;
+  overflow: auto;
+}
+
+.dk-flow-pages h2 {
+  margin: 0 7px 5px;
+}
+
+.dk-flow-pages button[aria-current="page"] {
+  background: var(--color-studio-accent-surface);
 }
