@@ -40,13 +40,18 @@ import {
   saveTemporaryView,
 } from "./studio-desktop-state.js";
 import type { FeedbackDraft } from "./studio-desktop-state.js";
-import { gridPlacements, layoutFlow } from "./studio-flow-layout.js";
+import { gridPlacements } from "./studio-flow-layout.js";
 import type { Bounds, Placement } from "./studio-flow-layout.js";
 import {
   ConnectorLayer,
+  FrameGroupLayer,
   LayoutControl,
+  PageLinkLayer,
+  PageLinkInspector,
   RelationshipInspector,
 } from "./studio-relationships.js";
+import { layoutFlowPage, projectPageLinks } from "./studio-page-links.js";
+import type { PageLink } from "./studio-page-links.js";
 import type { PageLayout } from "./studio-relationships.js";
 import { Button } from "./studio-ui/button.js";
 import { Icon } from "./studio-ui/icon.js";
@@ -330,6 +335,8 @@ function useFrameState(
   }, [enabled, ref]);
 }
 
+const noPageLinks: PageLink[] = [];
+
 function boundsOf({ frame, x, y }: Placement, nested?: NestedInfo): Bounds {
   if (!nested) return { x, y, width: frame.width, height: frame.height };
   return {
@@ -377,6 +384,7 @@ function Preview({
   selectedNested,
   onSelect,
   focused,
+  grouped,
   state,
   onState,
   variant,
@@ -391,6 +399,7 @@ function Preview({
   selectedNested: NestedInfo[];
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
   focused: boolean;
+  grouped?: boolean;
   state?: RenderState;
   onState: (state: RenderState) => void;
 }) {
@@ -416,6 +425,7 @@ function Preview({
       }}
       data-artboard={frame.id}
       data-artboard-variant={variant}
+      data-grouped={grouped || undefined}
       data-active={active || undefined}
     >
       {!focused && (
@@ -1030,12 +1040,20 @@ function Studio() {
   const pages = project?.pages ?? [];
   const page = pages.find((item) => item.id === pageId) ?? pages[0];
   const pageKey = page && `${page.projectId}/${page.id}`;
+  const linksByPage = useMemo(() => projectPageLinks(project), [project]);
+  const pageLinks = linksByPage.get(page?.id ?? "") ?? noPageLinks;
   const flow = useMemo(
     () =>
-      page?.relationships?.length
-        ? layoutFlow(page.frames, page.relationships)
+      page &&
+      (page.relationships?.length || page.groups?.length || pageLinks.length)
+        ? layoutFlowPage(
+            page.frames,
+            page.relationships ?? [],
+            page.groups,
+            pageLinks,
+          )
         : undefined,
-    [page],
+    [page, pageLinks],
   );
   const grid = useMemo(() => gridPlacements(page?.frames ?? []), [page]);
   const layout: PageLayout =
@@ -1043,12 +1061,21 @@ function Studio() {
   const positions = layout === "flow" && flow ? flow.positions : grid;
   const connectors =
     !focused && layout === "flow" ? flow?.connectors : undefined;
+  const canvasGroups = !focused && layout === "flow" ? flow?.groups : undefined;
+  const canvasPageLinks =
+    !focused && layout === "flow" ? flow?.pageLinks : undefined;
+  const groupedFrameIds = useMemo(
+    () => new Set(canvasGroups?.flatMap(({ group }) => group.frames)),
+    [canvasGroups],
+  );
   const showLayoutControl = !overview && !focused && Boolean(flow);
   const pageBounds = useMemo(
     () =>
       positions.length
         ? combinedBounds([
             ...positions.map((position) => boundsOf(position)),
+            ...(canvasGroups ?? []),
+            ...(canvasPageLinks?.map(({ bounds }) => bounds) ?? []),
             ...(connectors?.flatMap(({ points }) =>
               points.map(({ x, y }) => ({
                 x: x - 12,
@@ -1059,11 +1086,16 @@ function Studio() {
             ) ?? []),
           ])
         : undefined,
-    [positions, connectors],
+    [positions, connectors, canvasGroups, canvasPageLinks],
   );
   const flowFitKey = useMemo(
-    () => (connectors ? JSON.stringify(connectors) : ""),
-    [connectors],
+    () =>
+      JSON.stringify([
+        connectors,
+        canvasGroups,
+        canvasPageLinks?.map(({ bounds }) => bounds),
+      ]),
+    [connectors, canvasGroups, canvasPageLinks],
   );
   const pageSelection = [...new Set(selectors)].filter((key) => {
     if (
@@ -1085,6 +1117,9 @@ function Studio() {
     nested: nestedId,
   } = splitFrameSelector(frameKey ?? "");
   const active = positions.find(({ frame }) => frame.id === requestedRoot);
+  const activeGroup = page?.groups?.find(({ frames }) =>
+    frames.includes(requestedRoot),
+  );
   const activeKey = active && `${pageKey}/${active.frame.id}`;
   const graphVariant =
     variant ?? (focused && nestedId ? active?.frame.activeVariant : undefined);
@@ -1897,6 +1932,12 @@ function Studio() {
     setRoute(readLocation());
   }
 
+  function followPageLink(key: string) {
+    pageClick.current = null;
+    navigate("page", key);
+    canvas.current?.focus({ preventScroll: true });
+  }
+
   function resetPage() {
     if (!pageKey) return;
     clearThreadSelection();
@@ -2186,9 +2227,18 @@ function Studio() {
       )
         navigate("frame", key);
     };
+    const groups = view === "page" ? (page?.groups ?? []) : [];
+    const groupByFrame = new Map(
+      groups.flatMap((group) => group.frames.map((id) => [id, group] as const)),
+    );
+    const ordered = new Set(
+      positions.flatMap(
+        ({ frame }) => groupByFrame.get(frame.id)?.frames ?? [frame.id],
+      ),
+    );
     const roots = nestedRoot
       ? [nestedRoot]
-      : positions.map(({ frame }) => `${pageKey}/${frame.id}`);
+      : Array.from(ordered, (id) => `${pageKey}/${id}`);
     const visibleKeys = roots.flatMap((key) => [
       ...(nestedRoot ? [] : [key]),
       ...(nestedRoot || !collapsedFrames.has(key)
@@ -2271,69 +2321,92 @@ function Studio() {
     }
     if (nestedRoot) return nestedItems(nestedRoot);
 
-    return positions.map(({ frame }) => {
-      const key = `${pageKey}/${frame.id}`;
-      const state = renders[key];
-      const children = nestedItems(key);
-      return (
-        <li key={key}>
-          <Button
-            variant="plain"
-            className={navigationButtonClass}
-            {...rowProps(key, Boolean(children?.length))}
-            aria-current={key === frameKey ? "true" : undefined}
-            aria-pressed={
-              view === "page" ? selectedKeys.includes(key) : undefined
-            }
-            onClick={(event) => {
-              if (
-                children?.length &&
-                (event.target as Element).closest("[data-frame-disclosure]")
-              ) {
-                setCollapsedFrames((previous) => {
-                  const next = new Set(previous);
-                  if (!next.delete(key)) next.add(key);
-                  return next;
-                });
-                return;
+    const rows = new Map(
+      positions.map(({ frame }) => {
+        const key = `${pageKey}/${frame.id}`;
+        const state = renders[key];
+        const children = nestedItems(key);
+        return [
+          frame.id,
+          <li key={key}>
+            <Button
+              variant="plain"
+              className={navigationButtonClass}
+              {...rowProps(key, Boolean(children?.length))}
+              aria-current={key === frameKey ? "true" : undefined}
+              aria-pressed={
+                view === "page" ? selectedKeys.includes(key) : undefined
               }
-              select(key, event);
-            }}
-            onDoubleClick={(event) => open(key, event)}
-          >
-            <Icon name={state?.status === "error" ? "warning" : "frame"} />
-            <span>{frame.name}</span>
-            {frame.variants && (
-              <span
-                aria-hidden="true"
-                title={`${frame.variants.length} variants`}
-                className="ms-auto text-[10px] text-studio-muted"
-              >
-                {frame.variants.length}
-              </span>
-            )}
-            {!!children?.length && (
-              <span
-                data-frame-disclosure
-                className={collapsedFrames.has(key) ? "-rotate-90" : undefined}
-              >
-                <Icon name="chevron" />
-              </span>
-            )}
-          </Button>
-          {!!children?.length && (
-            <ul
-              hidden={collapsedFrames.has(key)}
-              className={
-                navigationListClass +
-                " mt-1 mb-1.5 ml-4 border-0 border-l border-solid border-studio-border pl-[7px] text-[12px] [&_svg]:size-3"
-              }
+              onClick={(event) => {
+                if (
+                  children?.length &&
+                  (event.target as Element).closest("[data-frame-disclosure]")
+                ) {
+                  setCollapsedFrames((previous) => {
+                    const next = new Set(previous);
+                    if (!next.delete(key)) next.add(key);
+                    return next;
+                  });
+                  return;
+                }
+                select(key, event);
+              }}
+              onDoubleClick={(event) => open(key, event)}
             >
-              {children}
-            </ul>
-          )}
-        </li>
-      );
+              <Icon name={state?.status === "error" ? "warning" : "frame"} />
+              <span>{frame.name}</span>
+              {frame.variants && (
+                <span
+                  aria-hidden="true"
+                  title={`${frame.variants.length} variants`}
+                  className="ms-auto text-[10px] text-studio-muted"
+                >
+                  {frame.variants.length}
+                </span>
+              )}
+              {!!children?.length && (
+                <span
+                  data-frame-disclosure
+                  className={
+                    collapsedFrames.has(key) ? "-rotate-90" : undefined
+                  }
+                >
+                  <Icon name="chevron" />
+                </span>
+              )}
+            </Button>
+            {!!children?.length && (
+              <ul
+                hidden={collapsedFrames.has(key)}
+                className={
+                  navigationListClass +
+                  " mt-1 mb-1.5 ml-4 border-0 border-l border-solid border-studio-border pl-[7px] text-[12px] [&_svg]:size-3"
+                }
+              >
+                {children}
+              </ul>
+            )}
+          </li>,
+        ] as const;
+      }),
+    );
+    const shown = new Set<string>();
+    return Array.from(ordered).flatMap((id) => {
+      const group = groupByFrame.get(id);
+      if (!group) return [rows.get(id)];
+      if (shown.has(group.id)) return [];
+      shown.add(group.id);
+      return [
+        <li key={`group/${group.id}`} className="dk-frame-group-tree">
+          <h3>
+            <Icon name="frameGroup" />
+            {group.name}
+          </h3>
+          <ul aria-label={group.name} className={navigationListClass}>
+            {group.frames.map((frame) => rows.get(frame))}
+          </ul>
+        </li>,
+      ];
     });
   }
 
@@ -2685,6 +2758,7 @@ function Studio() {
                     <LayoutControl
                       layout={layout}
                       onChange={changeLayout}
+                      hasPageLinks={pageLinks.length > 0}
                       disabled={placingThread || Boolean(threadDraft)}
                     />
                   )}
@@ -2821,6 +2895,12 @@ function Studio() {
                       } as React.CSSProperties
                     }
                   >
+                    {canvasGroups && (
+                      <FrameGroupLayer
+                        groups={canvasGroups}
+                        selected={requestedRoot}
+                      />
+                    )}
                     {connectors && (
                       <ConnectorLayer
                         links={connectors}
@@ -2828,6 +2908,17 @@ function Studio() {
                           selectedKeys.length === 1 ? requestedRoot : undefined
                         }
                         scale={view.scale}
+                      />
+                    )}
+                    {!!canvasPageLinks?.length && (
+                      <PageLinkLayer
+                        links={canvasPageLinks}
+                        selected={
+                          selectedKeys.length === 1 ? requestedRoot : undefined
+                        }
+                        scale={view.scale}
+                        disabled={placingThread || Boolean(threadDraft)}
+                        onNavigate={followPageLink}
                       />
                     )}
                     {visiblePositions.map((position) => {
@@ -2851,6 +2942,7 @@ function Studio() {
                           active={isActive}
                           selected={selectedKeys.includes(key)}
                           focused={focused}
+                          grouped={groupedFrameIds.has(position.frame.id)}
                           variant={focused ? variant : undefined}
                           state={renders[key]}
                           selectedNested={nested}
@@ -2972,6 +3064,31 @@ function Studio() {
               showFrames ? "dk-frames-heading" : "dk-threads-title"
             }
           >
+            {!focused && pageLinks.length > 0 && (
+              <section
+                className="dk-flow-pages"
+                aria-labelledby="dk-flow-pages-heading"
+              >
+                <h2 id="dk-flow-pages-heading">Pages</h2>
+                <ul className={navigationListClass}>
+                  {pages.map((item) => (
+                    <li key={item.id}>
+                      <Button
+                        variant="plain"
+                        className={navigationButtonClass}
+                        aria-current={page.id === item.id ? "page" : undefined}
+                        onClick={() =>
+                          navigate("page", `${item.projectId}/${item.id}`)
+                        }
+                      >
+                        <Icon name="page" />
+                        <span>{item.name}</span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {showFrames && (
               <div className="max-h-[45%] shrink-0 overflow-auto p-px max-[660px]:max-h-[16dvh]">
                 <SidebarSectionHeading
@@ -3079,18 +3196,41 @@ function Studio() {
               }
               relationships={
                 !focused && selectedKeys.length === 1 && !nestedId ? (
-                  <RelationshipInspector
-                    page={page}
-                    frame={active.frame.id}
-                    onSelect={(id) => {
-                      selectOnPage(`${pageKey}/${id}`, {
-                        shiftKey: false,
-                        metaKey: false,
-                        ctrlKey: false,
-                      });
-                      canvas.current?.focus({ preventScroll: true });
-                    }}
-                  />
+                  <>
+                    {activeGroup && (
+                      <section
+                        className="dk-relationship-inspector dk-frame-group-inspector"
+                        aria-label="Group"
+                      >
+                        <h3>Group</h3>
+                        <strong>{activeGroup.name}</strong>
+                        <p>
+                          {activeGroup.frames.length}{" "}
+                          {activeGroup.frames.length === 1 ? "frame" : "frames"}{" "}
+                          · Independent layout
+                        </p>
+                      </section>
+                    )}
+                    <PageLinkInspector
+                      links={pageLinks.filter(
+                        ({ frame }) => frame === active.frame.id,
+                      )}
+                      disabled={placingThread || Boolean(threadDraft)}
+                      onNavigate={followPageLink}
+                    />
+                    <RelationshipInspector
+                      page={page}
+                      frame={active.frame.id}
+                      onSelect={(id) => {
+                        selectOnPage(`${pageKey}/${id}`, {
+                          shiftKey: false,
+                          metaKey: false,
+                          ctrlKey: false,
+                        });
+                        canvas.current?.focus({ preventScroll: true });
+                      }}
+                    />
+                  </>
                 ) : undefined
               }
             />

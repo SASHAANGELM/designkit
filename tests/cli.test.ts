@@ -1082,3 +1082,86 @@ test("preflights active and exact variants without changing the workspace", asyn
   const invalid = await invoke("export", "--dry-run", "--watch", ...args);
   expect(invalid.code).toBe(2);
 }, 60_000);
+
+test("discovers valid groups and reports malformed membership without losing frame selectors", async () => {
+  await cp(join(example, "src"), join(project, "src"), { recursive: true });
+  const source = await readFile(
+    join(project, "src/relationships.example.tsx"),
+    "utf8",
+  );
+  await writeFile(
+    join(project, "src/designkit.root.tsx"),
+    source.replace(
+      "relationships={",
+      `groups={[
+      { id: "entry", name: "Entry", frames: ["login", "login-sso"] },
+      { id: "entry", name: "Duplicate", frames: ["dashboard"] },
+      { id: "shared", name: "Shared", frames: ["login"] },
+      { id: "missing", name: "Missing", frames: ["removed"] },
+      { id: "repeated", name: "Repeated", frames: ["dashboard", "dashboard"] },
+      { id: "empty", name: "Empty", frames: [] }
+    ]} relationships={`,
+    ),
+  );
+  const checked = await invoke("check");
+  expect(checked.code).toBe(1);
+  expect(checked.report.errors).toHaveLength(5);
+  for (const diagnostic of checked.report.errors)
+    expect(diagnostic).toMatchObject({
+      code: "INVALID_FRAME_GROUP",
+      selector: "northstar/product",
+      source: "src/designkit.root.tsx",
+    });
+  const [product, archive] = checked.report.projects[0].pages;
+  expect(product.groups).toEqual([
+    { id: "entry", name: "Entry", frames: ["login", "login-sso"] },
+  ]);
+  expect(product.frames).toHaveLength(7);
+  expect(archive).not.toHaveProperty("groups");
+}, 30_000);
+
+test("validates cross-page links after discovery and scopes endpoints to the declaring project", async () => {
+  await writeFile(
+    join(project, "designkit.root.tsx"),
+    `
+    import { Frame, Page, Project, Root } from "@sashaangelm/designkit";
+    const art = <Frame id="start" name="Art" width={32} height={24} background="gold" />;
+    export default function App() {
+      return <Root>
+        <Project id="one" name="One">
+          <Page id="first" name="First" relationships={[
+            { kind: "flow", from: "start", to: "start", toPage: "second" },
+            { kind: "flow", from: "start", to: "start", toPage: "second" },
+            { kind: "flow", from: "start", to: "start", toPage: "foreign" },
+            { kind: "flow", from: "start", to: "missing", toPage: "second" },
+            { kind: "flow", from: "missing", to: "start", toPage: "second" },
+            { kind: "flow", from: "start", to: "start", toPage: "first" },
+            { kind: "sibling", from: "start", to: "start", toPage: "second" },
+          ]}>{art}</Page>
+          <Page id="second" name="Second">{art}</Page>
+        </Project>
+        <Project id="two" name="Two"><Page id="foreign" name="Foreign">{art}</Page></Project>
+      </Root>
+    }
+  `,
+  );
+  const checked = await invoke("check");
+  expect(checked.code).toBe(1);
+  expect(
+    checked.report.errors.map((error: { message: string }) => error.message),
+  ).toEqual([
+    expect.stringContaining("Duplicate relationship"),
+    expect.stringContaining('Unknown page "foreign"'),
+    expect.stringContaining(
+      'Unknown top-level frame "missing" on page "second"',
+    ),
+    expect.stringContaining('Unknown top-level frame "missing"'),
+    expect.stringContaining("Omit toPage"),
+    expect.stringContaining("toPage"),
+  ]);
+  const [first, second] = checked.report.projects[0].pages;
+  expect(first.relationships).toEqual([
+    { kind: "flow", from: "start", to: "start", toPage: "second" },
+  ]);
+  expect(second).not.toHaveProperty("relationships");
+}, 30_000);

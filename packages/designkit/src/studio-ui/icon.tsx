@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 type IconName =
+  | "frameGroup"
   | "frame"
   | "project"
   | "page"
@@ -39,6 +40,9 @@ const icons: Record<IconName, ReactNode> = {
     </>
   ),
   history: <path d="M3 10a7 7 0 1 0 2-5L3 7m0-4v4h4m3-1v4l3 2" />,
+  frameGroup: (
+    <rect x="3" y="4" width="14" height="12" rx="2" strokeDasharray="2 2" />
+  ),
   frame: (
     <>
       <path d="M6 3 4 17M12 3l-2 14M3 8h13M2 12h13" />

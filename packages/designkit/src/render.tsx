@@ -2,8 +2,8 @@ import { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import loadEntry, { source } from "virtual:designkit-registry";
 import { CatalogContext } from "./catalog.js";
-import type { PageRelationshipEntry } from "./catalog.js";
-import type { FrameRelationship } from "./definitions.js";
+import type { CatalogEntry } from "./catalog.js";
+import type { FrameGroup, FrameRelationship } from "./definitions.js";
 import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
 import { inspectNested } from "./nested.js";
 import { RenderReadinessContext } from "./render-readiness.js";
@@ -131,15 +131,15 @@ function readCatalog(): RegistryReport {
     "data-designkit-project",
     "project",
     "",
-  ).map(({ metadata: project, element }) => ({
-    ...project,
-    pages: collect<
+  ).map(({ metadata: project, element }) => {
+    const discovered = collect<
       Named & {
         declaration?: PageInfo["declaration"];
-        relationships?: PageRelationshipEntry[];
+        groups?: CatalogEntry<FrameGroup>[];
+        relationships?: CatalogEntry<FrameRelationship>[];
       }
     >(element, "data-designkit-page", "page", project.id + "/").map(
-      ({ metadata: { relationships, ...page }, element }) => {
+      ({ metadata: { groups, relationships, ...page }, element }) => {
         const pageSelector = `${project.id}/${page.id}`;
         const frames = collect<RootInfo>(
           element,
@@ -166,34 +166,94 @@ function readCatalog(): RegistryReport {
           projectId: project.id,
           source,
           frames,
-          ...(relationships && {
-            relationships: validateRelationships(
-              relationships,
-              frames,
-              (index, message) => {
-                errors.push({
-                  code: "INVALID_FRAME_RELATIONSHIP",
-                  message: `${pageSelector} relationship ${index + 1}: ${message}`,
-                  selector: pageSelector,
-                  source: page.declaration?.file ?? source,
-                  declaration: page.declaration,
-                });
-              },
+          ...(groups && {
+            groups: validateGroups(groups, frames, (index, message) =>
+              errors.push({
+                code: "INVALID_FRAME_GROUP",
+                message: `${pageSelector} group ${index + 1}: ${message}`,
+                selector: pageSelector,
+                source: page.declaration?.file ?? source,
+                declaration: page.declaration,
+              }),
             ),
           }),
+          relationships,
         };
       },
-    ),
-  }));
+    );
+    const pageFrames = new Map(
+      discovered.map(({ id, frames }) => [
+        id,
+        new Set(frames.map(({ id }) => id)),
+      ]),
+    );
+    const pages = discovered.map(({ relationships, ...page }) => {
+      if (!relationships) return page;
+      const selector = `${project.id}/${page.id}`;
+      return {
+        ...page,
+        relationships: validateRelationships(
+          relationships,
+          page.id,
+          pageFrames,
+          (index, message) => {
+            errors.push({
+              code: "INVALID_FRAME_RELATIONSHIP",
+              message: `${selector} relationship ${index + 1}: ${message}`,
+              selector,
+              source: page.declaration?.file ?? source,
+              declaration: page.declaration,
+            });
+          },
+        ),
+      };
+    });
+    return { ...project, pages };
+  });
   return { projects, errors };
 }
 
-function validateRelationships(
-  entries: PageRelationshipEntry[],
+function validateGroups(
+  entries: CatalogEntry<FrameGroup>[],
   frames: RootInfo[],
   report: (index: number, message: string) => void,
+): FrameGroup[] {
+  const available = new Set(frames.map(({ id }) => id));
+  const groupIds = new Set<string>();
+  const assigned = new Set<string>();
+  return entries.flatMap((group, index) => {
+    if ("error" in group) {
+      report(index, group.error);
+      return [];
+    }
+    const invalid = group.frames.find((id) => !available.has(id));
+    const shared = group.frames.find((id) => assigned.has(id));
+    const error = groupIds.has(group.id)
+      ? "Duplicate group ID."
+      : invalid !== undefined
+        ? `Unknown top-level frame "${invalid}".`
+        : new Set(group.frames).size !== group.frames.length
+          ? "Duplicate frame in group."
+          : shared !== undefined
+            ? `Frame "${shared}" already belongs to a group.`
+            : undefined;
+    if (error) {
+      report(index, `"${group.id}". ${error}`);
+      return [];
+    }
+    groupIds.add(group.id);
+    group.frames.forEach((id) => assigned.add(id));
+    return [group];
+  });
+}
+
+function validateRelationships(
+  entries: CatalogEntry<FrameRelationship>[],
+  page: string,
+  pageFrames: ReadonlyMap<string, ReadonlySet<string>>,
+  report: (index: number, message: string) => void,
 ): FrameRelationship[] {
-  const ids = new Set(frames.map(({ id }) => id));
+  const ids = pageFrames.get(page)!;
   const seen = new Set<string>();
   return entries.flatMap((entry, index) => {
     if ("error" in entry) {
@@ -201,19 +261,24 @@ function validateRelationships(
       return [];
     }
     const { kind, from, to } = entry;
+    const toPage = kind === "flow" ? entry.toPage : undefined;
     const pair = kind === "sibling" ? [from, to].sort() : [from, to];
-    const key = [kind, ...pair].join("/");
-    const unknown = [from, to].find((id) => !ids.has(id));
-    const error =
-      unknown !== undefined
-        ? `Unknown top-level frame "${unknown}".`
-        : from === to
-          ? "A frame cannot link to itself."
-          : seen.has(key)
-            ? "Duplicate relationship."
-            : undefined;
+    const key = [kind, toPage ?? page, ...pair].join("/");
+    const targets = pageFrames.get(toPage ?? page);
+    let error: string | undefined;
+    if (!ids.has(from)) error = `Unknown top-level frame "${from}".`;
+    else if (toPage === page)
+      error = "Omit toPage for a relationship within the declaring page.";
+    else if (!targets) error = `Unknown page "${toPage}" in this project.`;
+    else if (!targets.has(to))
+      error = `Unknown top-level frame "${to}"${toPage ? ` on page "${toPage}"` : ""}.`;
+    else if (!toPage && from === to) error = "A frame cannot link to itself.";
+    else if (seen.has(key)) error = "Duplicate relationship.";
     if (error) {
-      report(index, `${kind} "${from}" to "${to}". ${error}`);
+      report(
+        index,
+        `${kind} "${from}" to "${toPage ? `${toPage}/` : ""}${to}". ${error}`,
+      );
       return [];
     }
     seen.add(key);

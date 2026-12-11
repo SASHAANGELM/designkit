@@ -52,7 +52,7 @@ You can find the Designkit and Electron licenses, Chromium notices, and dependen
 
 Build on Debian amd64 with Node.js 22.17 or newer, pnpm 12.14.0, `dpkg`, and `fakeroot`. Use the same `pnpm install`, `pnpm build`, and `pnpm --filter @sashaangelm/studio-desktop make` commands shown above.
 
-Install the generated `.deb` with `sudo apt install ./designkit-studio_0.6.1_amd64.deb` from the directory containing it. APT installs the package's shared-library dependencies, including GTK 3 and NSS. Launch **Designkit Studio** from the desktop menu or run `designkit-studio` in a desktop session that supports Chromium's sandbox. Folder setup and offline use follow the same steps as on macOS.
+Install the generated `.deb` with `sudo apt install ./designkit-studio_0.7.0_amd64.deb` from the directory containing it. APT installs the package's shared-library dependencies, including GTK 3 and NSS. Launch **Designkit Studio** from the desktop menu or run `designkit-studio` in a desktop session that supports Chromium's sandbox. Folder setup and offline use follow the same steps as on macOS.
 
 Use `sudo apt remove designkit-studio` to uninstall. To clear the folder list and trust decisions, also remove `${XDG_CONFIG_HOME:-$HOME/.config}/Designkit Studio`. Workspace files stay in their folders.
 

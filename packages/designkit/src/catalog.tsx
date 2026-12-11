@@ -1,7 +1,12 @@
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
-import { frameRelationshipSchema, namedSchema } from "./definitions.js";
-import type { FrameRelationship } from "./definitions.js";
+import type { ZodType } from "zod";
+import {
+  frameGroupSchema,
+  frameRelationshipSchema,
+  namedSchema,
+} from "./definitions.js";
+import type { FrameGroup, FrameRelationship } from "./definitions.js";
 import type { FrameSource } from "./render-types.js";
 
 type Runtime = {
@@ -26,16 +31,20 @@ export interface ProjectProps extends RootProps {
 }
 
 export interface PageProps extends ProjectProps {
+  groups?: readonly FrameGroup[];
   relationships?: readonly FrameRelationship[];
 }
 
-export type PageRelationshipEntry = FrameRelationship | { error: string };
+export type CatalogEntry<T> = T | { error: string };
 
-function relationshipEntries(input: unknown): PageRelationshipEntry[] {
-  if (!Array.isArray(input))
-    return [{ error: "Expected a relationships array." }];
+function catalogEntries<T>(
+  input: unknown,
+  field: string,
+  schema: ZodType<T>,
+): CatalogEntry<T>[] {
+  if (!Array.isArray(input)) return [{ error: `Expected a ${field} array.` }];
   return Array.from(input, (entry) => {
-    const parsed = frameRelationshipSchema.safeParse(entry);
+    const parsed = schema.safeParse(entry);
     if (parsed.success) return parsed.data;
     return {
       error: parsed.error.issues
@@ -84,7 +93,7 @@ export function Project({ children, ...props }: ProjectProps) {
   );
 }
 
-export function Page({ children, relationships, ...props }: PageProps) {
+export function Page({ children, groups, relationships, ...props }: PageProps) {
   const runtime = useContext(CatalogContext);
   if (!runtime || runtime.scope !== "project") {
     throw new Error("Place <Page> inside <Project>.");
@@ -101,9 +110,18 @@ export function Page({ children, relationships, ...props }: PageProps) {
         <div
           data-designkit-page={JSON.stringify({
             ...page,
-            ...(relationships !== undefined && {
-              relationships: relationshipEntries(relationships),
+            ...((groups !== undefined || relationships !== undefined) && {
               declaration,
+            }),
+            ...(groups !== undefined && {
+              groups: catalogEntries(groups, "groups", frameGroupSchema),
+            }),
+            ...(relationships !== undefined && {
+              relationships: catalogEntries(
+                relationships,
+                "relationships",
+                frameRelationshipSchema,
+              ),
             }),
           })}
         >

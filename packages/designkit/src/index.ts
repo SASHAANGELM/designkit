@@ -3,6 +3,7 @@ export type {
   ExportPreset,
   ExportPresetInput,
   FrameRelationship,
+  FrameGroup,
 } from "./definitions.js";
 export { Root, Project, Page } from "./catalog.js";
 export type { RootProps, ProjectProps, PageProps } from "./catalog.js";

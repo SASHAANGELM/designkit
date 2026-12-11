@@ -1,4 +1,8 @@
-import type { ExportPreset, FrameRelationship } from "./definitions.js";
+import type {
+  ExportPreset,
+  FrameGroup,
+  FrameRelationship,
+} from "./definitions.js";
 
 export interface FrameSource {
   file: string;
@@ -42,6 +46,7 @@ export interface PageInfo {
   name: string;
   source: string;
   declaration?: FrameSource;
+  groups?: FrameGroup[];
   relationships?: FrameRelationship[];
   frames: RootInfo[];
 }
