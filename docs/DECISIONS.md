@@ -401,3 +401,10 @@ Before public release, choose and verify distinct registry names, confirm the co
 - Video uses Chromium's WebCodecs with Mediabunny 1.66.8 (MPL-2.0, unmodified). Playwright's FFmpeg cannot read PNG and is absent from the desktop app. Capturing JPEG at quality 100 took 15 ms per frame against 107 ms for PNG on the story example.
 - On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (116 tests). Exported the 9.5 second story example at 1280 × 720 as WebM in about 10 seconds, as MP4 at 60 fps, and as a film strip, and inspected the strip. Drove playback, marks, and free interaction in Studio. Motion 15.0.3 and GSAP 3.15.1 followed the clock in a separate workspace and produced identical strips twice.
 - Not verified: Linux, Windows, the packaged desktop app, SVG SMIL, WebGL, and videos longer than ten seconds.
+
+## Designkit 0.8.0 release preparation
+
+- Use a minor version for motion, stories, and video. The SDK, initializer, starter SDK pin, and private desktop app are aligned at 0.8.0. npm returned 404 for both exact 0.8.0 versions before preparation. The [release notes](RELEASE.md#080-highlights) list the two behavior changes in still exports and `list`.
+- On macOS arm64, `pnpm install --frozen-lockfile`, `pnpm release:prepare`, `pnpm typecheck`, and `VITEST_MAX_WORKERS=1 pnpm test` passed (116 tests).
+- Installed both prepared archives outside the checkout. The packed initializer created a sample workspace that passed setup, typecheck, list, and check. Inspected its 2160 × 2160 PNG. The story example, copied into that workspace, exported as WebM, MP4, a film strip, and a still at a mark. Inspected the strip.
+- The desktop installers were not rebuilt or tested for this release. The [motion plan](MOTION_PLAN.md) covers the remaining platform checks.

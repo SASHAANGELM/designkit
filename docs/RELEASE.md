@@ -6,11 +6,11 @@ Designkit has two public packages. `@sashaangelm/designkit` provides the SDK and
 
 Set up [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) in the npm settings for both `@sashaangelm/designkit` and `@sashaangelm/create-designkit`. Choose **GitHub Actions**, enter `SASHAANGELM` as the owner and `designkit` as the repository, and use `publish.yml` as the workflow filename. Enable direct `npm publish` and leave the environment blank. Add the workflow to the repository before configuring npm. npm requires the first successful publish within two days of creating the trusted publisher.
 
-Tag a commit containing the workflow with an unused stable version, then push that tag. For example, if `v0.7.0` is the next release:
+Tag a commit containing the workflow with an unused stable version, then push that tag. For example, if `v0.8.0` is the next release:
 
 ```sh
-git tag -a v0.7.0 -m "Release 0.7.0"
-git push origin v0.7.0
+git tag -a v0.8.0 -m "Release 0.8.0"
+git push origin v0.8.0
 ```
 
 The tag supplies the version for both package manifests and the starter's SDK pin in the runner checkout. The CLI reads its version from its package manifest. The workflow tests and packs that checkout, then publishes the SDK followed by the initializer using OIDC.
@@ -19,7 +19,7 @@ Branch pushes and pull requests run verification. Pushing a new stable version t
 
 ## Prepare a release locally
 
-Run from the repository root in a POSIX shell, such as macOS, Linux, or Git Bash. Install workspace dependencies with `pnpm install --frozen-lockfile`. To preview a release version locally, run `node scripts/set-release-version.mjs v0.7.0` in a scratch checkout before preparing it.
+Run from the repository root in a POSIX shell, such as macOS, Linux, or Git Bash. Install workspace dependencies with `pnpm install --frozen-lockfile`. To preview a release version locally, run `node scripts/set-release-version.mjs v0.8.0` in a scratch checkout before preparing it.
 
 ```sh
 pnpm release:prepare
@@ -36,6 +36,17 @@ pnpm release:publish
 ```
 
 Publication checks the exact version in the current package manifests and skips each package already available on npm. It uploads missing versions from the prepared archives and waits for the SDK to become available before uploading the initializer. Complete any npm two-factor prompts in the terminal. If an accepted upload is still pending when the command times out, check its npm status and rerun the same command. [npm publish-time scanning](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
+
+## 0.8.0 highlights
+
+- Build animated, interactive stories with `<Story>`, `<Scene>`, and `useStory()`. A frame's `timeline` can wait, click, type, check text, and name moments. [Animation guide](SDK.md#animate-a-frame)
+- Play a frame in Studio. **Timeline** runs the script with pause, seek, marks, and speed. **Interact** lets you use the frame yourself.
+- Export WebM or MP4 with `--format`, a single moment with `--at`, or a film strip with `--strip`. Video has no sound yet. MP4 depends on H.264 support in the installed Chromium. [Limits](MOTION.md#limits)
+
+**Before you upgrade:**
+
+- Still exports now show the end of finite animations. Images can change if your artwork contains motion that earlier versions removed.
+- `list` reads the catalog only and is much faster on large projects. Use `list --nested` to include nested frames, and `check` to find artwork that fails to render.
 
 ## 0.7.0 highlights
 
