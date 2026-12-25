@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { launchBrowser, setupBrowser } from "./browser.js";
+import { exportFormatSchema } from "./definitions.js";
 import { listThreads, replyToThread } from "./threads.js";
 import { readExportStatus } from "./export-metadata.js";
 import { exportProject, inspectProject } from "./exporter.js";
@@ -136,8 +137,20 @@ function numeric(value: string) {
 }
 
 function format(value: string) {
-  if (value === "png" || value === "jpeg" || value === "webp") return value;
-  throw new InvalidArgumentError("Use png, jpeg, or webp.");
+  const parsed = exportFormatSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new InvalidArgumentError("Use png, jpeg, webp, webm, or mp4.");
+}
+
+function milliseconds(value: string) {
+  const match = /^(\d+(?:\.\d+)?)(ms|s)?$/.exec(value);
+  if (!match)
+    throw new InvalidArgumentError("Use milliseconds, such as 300 or 1.5s.");
+  return Math.round(Number(match[1]) * (match[2] === "s" ? 1000 : 1));
+}
+
+function moment(value: string) {
+  return /^\d/.test(value) ? milliseconds(value) : value;
 }
 
 program
@@ -232,7 +245,10 @@ for (const command of ["list", "check"]) {
       "--frame <selector>",
       "Check one frame, variant, or nested frame",
     );
-  inspection.action(async ({ frame }: { frame?: string }) => {
+  else
+    inspection.option("--nested", "Render every frame to find nested frames");
+  type InspectionOptions = { frame?: string; nested?: boolean };
+  inspection.action(async ({ frame, nested }: InspectionOptions) => {
     if (frame !== undefined) {
       try {
         validateSelection({ frame: [frame] });
@@ -249,6 +265,7 @@ for (const command of ["list", "check"]) {
       process.cwd(),
       command === "check",
       frame,
+      nested === true,
     );
     if (frame !== undefined) {
       if (!json && !result.errors.length) console.log(`Checked ${frame}`);
@@ -313,7 +330,7 @@ program
 
 program
   .command("export")
-  .description("Export designs to image files")
+  .description("Export designs to image and video files")
   .option("--all", "Export the default batch")
   .option("--project <id>", "Export one project")
   .option("--page <selector>", "Export one page (project/page)")
@@ -323,9 +340,17 @@ program
     (value, previous: string[]) => [...previous, value],
     [],
   )
-  .option("--format <format>", "png, jpeg, or webp", format)
+  .option("--format <format>", "png, jpeg, webp, webm, or mp4", format)
   .option("--scale <scale>", "Device pixel ratio", numeric)
-  .option("--quality <quality>", "JPEG or WebP quality", numeric)
+  .option("--quality <quality>", "JPEG, WebP, or video quality", numeric)
+  .option("--at <moment>", "Export one moment: 300, 1.5s, or a mark", moment)
+  .option(
+    "--strip <count>",
+    "Export evenly spaced moments in one image",
+    numeric,
+  )
+  .option("--fps <rate>", "Video frame rate (default 30)", numeric)
+  .option("--duration <time>", "Video or film strip length", milliseconds)
   .option("--transparent", "Preserve alpha for PNG/WebP")
   .option("--no-transparent", "Composite against white")
   .option("--force", "Render again and allow replacing existing output files")

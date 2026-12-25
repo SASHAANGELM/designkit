@@ -25,7 +25,7 @@ If your browser stays closed, open the URL printed in the terminal. Press Ctrl+C
 
 The initializer requires Node.js 22.17 or newer and npm. Use `-- --yes` for recommended setup without prompts, `-- --skip-setup` for files only, and `-- --include-samples` to add demo projects. Combine flags after a single `--`. To try changes from this checkout, follow the [local package walkthrough](docs/RELEASE.md#try-the-packed-release).
 
-Make social posts, banners, and other graphics with React and CSS, and keep the source in Git. Studio updates as you save your code, and the CLI exports PNG, JPEG, or WebP files. After installing dependencies and Chromium, you can work offline with local fonts and images.
+Make social posts, banners, and other graphics with React and CSS, and keep the source in Git. Studio updates as you save your code, and the CLI exports PNG, JPEG, WebP, WebM, or MP4 files. After installing dependencies and Chromium, you can work offline with local fonts and images.
 
 ### Open a folder in the desktop app
 
@@ -50,6 +50,17 @@ With Studio running, edit `src/designkit.root.tsx` and save to update the previe
 Declare an original and its revisions with `<Variant>` in your frame. Studio previews the active artwork on the page. Click a frame to zoom to it. Double-click to open its variant canvas. Click any variant to zoom to its artwork and open its inspector. You can also compare two variants or copy a link to an exact version. Use the arrow keys to navigate the canvas or sidebar, and Ctrl/Command + K to search the workspace. [Frame history and keyboard controls](docs/SDK.md#author-frame-history)
 
 Preview an export with `npm run export -- --dry-run --frame workspace/main/blank --json` to check the destination, dimensions, and whether Designkit would render, reuse, or block it.
+
+### Animate a story and export a video
+
+Build screens as `<Scene>` elements inside a `<Story>`. Scenes change after a set time or when someone clicks. Add a `timeline` to script the clicks, then choose **Play** in Studio to watch it, or **Interact** to try it yourself.
+
+```sh
+npm run export -- --frame game/perks/story --format mp4
+npm run export -- --frame game/perks/story --strip 8
+```
+
+The second command puts eight moments into one image, which is useful for agents and quick reviews. [Motion guide](docs/SDK.md#animate-a-frame) · [Example](examples/basic/src/story.example.tsx)
 
 ### Give an agent feedback on a design
 

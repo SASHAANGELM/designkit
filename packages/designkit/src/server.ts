@@ -14,6 +14,10 @@ const renderEntry = normalizePath(
   fileURLToPath(new URL("./render.js", import.meta.url)),
 );
 
+const encoderEntry = normalizePath(
+  fileURLToPath(new URL("./encoder.js", import.meta.url)),
+);
+
 const cssId = "virtual:designkit-css";
 const frameJsx = normalizePath(
   fileURLToPath(new URL("./frame-jsx.js", import.meta.url)),
@@ -62,7 +66,12 @@ export async function startServer(
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const pathname = request.url?.split("?")[0];
-        if (pathname !== "/registry" && !pathname?.startsWith("/render/"))
+        const encoder = pathname === "/encoder";
+        if (
+          !encoder &&
+          pathname !== "/registry" &&
+          !pathname?.startsWith("/render/")
+        )
           return next();
         if (request.method !== "GET" && request.method !== "HEAD") {
           response.writeHead(405).end();
@@ -77,7 +86,7 @@ export async function startServer(
             <title>Designkit render</title>
             <style>html,body{margin:0;padding:0}#app{width:max-content;height:max-content}</style>
             </head><body><div id="app"></div>
-            <script type="module" src="/@fs/${renderEntry}"></script></body></html>`,
+            <script type="module" src="/@fs/${encoder ? encoderEntry : renderEntry}"></script></body></html>`,
           );
           response
             .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })

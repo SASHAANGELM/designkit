@@ -3,6 +3,8 @@ import type { ComponentPropsWithoutRef, CSSProperties } from "react";
 import { CatalogContext } from "./catalog.js";
 import { exportPresetSchema, frameSchema } from "./definitions.js";
 import type { ExportPresetInput } from "./definitions.js";
+import { describeTimeline } from "./timeline.js";
+import type { TimelineStep } from "./timeline.js";
 import { frameHistory } from "./variants.js";
 import type { FrameSource } from "./render-types.js";
 
@@ -15,6 +17,8 @@ export interface FrameProps extends ComponentPropsWithoutRef<"div"> {
   y?: number;
   exports?: readonly ExportPresetInput[];
   activeVariant?: string;
+  /** A script that plays the frame in Studio, checks, and video exports. */
+  timeline?: readonly TimelineStep[];
 }
 
 export function Frame(frameProps: FrameProps) {
@@ -29,6 +33,7 @@ export function Frame(frameProps: FrameProps) {
     y,
     children,
     activeVariant,
+    timeline,
     style,
     __designkitSource: declaration,
     ...props
@@ -39,12 +44,23 @@ export function Frame(frameProps: FrameProps) {
     throw new Error("Place an artboard <Frame> inside <Page>.");
   }
   const metadata = artboard
-    ? frameSchema.parse({ id, name, width, height, x, y, exports: presets })
+    ? frameSchema.parse({
+        id,
+        name,
+        width,
+        height,
+        x,
+        y,
+        exports: presets,
+        timeline,
+      })
     : undefined;
   const selection = runtime?.selection;
   if (metadata && selection && selection.frame !== metadata.id) return null;
   if (!artboard && activeVariant !== undefined)
     throw new Error("activeVariant applies to top-level artboards.");
+  if (runtime && !artboard && timeline !== undefined)
+    throw new Error("timeline applies to top-level artboards.");
   let history: ReturnType<typeof frameHistory>;
   let historyError: string | undefined;
   if (artboard) {
@@ -60,6 +76,7 @@ export function Frame(frameProps: FrameProps) {
       <div
         data-designkit-artboard={JSON.stringify({
           ...metadata,
+          timeline: metadata.timeline && describeTimeline(metadata.timeline),
           declaration,
           historyError,
           variants: history?.variants,
@@ -80,6 +97,9 @@ export function Frame(frameProps: FrameProps) {
       data-designkit-root={artboard || undefined}
       data-designkit-frame={id}
       data-designkit-name={name}
+      data-designkit-timeline={
+        metadata?.timeline && JSON.stringify(metadata.timeline)
+      }
       data-designkit-source={
         !artboard && id && declaration ? JSON.stringify(declaration) : undefined
       }

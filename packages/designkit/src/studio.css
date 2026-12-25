@@ -4,6 +4,7 @@
 @source "./studio.tsx";
 @source "./studio-threads.tsx";
 @source "./studio-history.tsx";
+@source "./studio-player.tsx";
 @source "./studio-search.tsx";
 @source "./studio-relationships.tsx";
 @source "./studio-ui";

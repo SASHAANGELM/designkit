@@ -12,6 +12,7 @@ These versions match the workspace lockfile. Projects supply React and React DOM
 | React DOM        | 19.3.1  | MIT        | [React](https://github.com/facebook/react)                 |
 | Chokidar         | 5.0.0   | MIT        | [Chokidar](https://github.com/paulmillr/chokidar)          |
 | Commander        | 15.1.0  | MIT        | [Commander.js](https://github.com/tj/commander.js)         |
+| Mediabunny       | 1.66.8  | MPL-2.0    | [Mediabunny](https://github.com/Vanilagy/mediabunny)       |
 | Playwright       | 1.65.1  | Apache-2.0 | [Playwright](https://github.com/microsoft/playwright)      |
 | Sharp            | 0.35.5  | Apache-2.0 | [Sharp](https://github.com/lovell/sharp)                   |
 | Vite             | 8.4.0   | MIT        | [Vite](https://github.com/vitejs/vite)                     |

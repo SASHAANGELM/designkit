@@ -78,6 +78,91 @@ function Chart({ data }: { data: number[] | null }) {
 
 Studio, `check`, and export share this signal. Every mounted component that signals it is still preparing can delay capture. Designkit reports the artboard or variant selector if artwork takes more than 10 seconds to become ready.
 
+## Animate a frame
+
+Anything that moves in React works in a frame: CSS, Web Animations, or a library such as Motion or GSAP. Use `<Story>` when the frame has several states.
+
+```tsx
+import { useState } from "react";
+import { Scene, Story, useStory } from "@sashaangelm/designkit";
+
+function Choose({ onChoose }: { onChoose: (perk: string) => void }) {
+  const { go } = useStory();
+  return ["Ember", "Tide", "Bolt"].map((perk) => (
+    <button
+      key={perk}
+      onClick={() => {
+        onChoose(perk);
+        go("result");
+      }}
+    >
+      {perk}
+    </button>
+  ));
+}
+
+export function PerkStory({ start }: { start?: string }) {
+  const [perk, setPerk] = useState("Bolt");
+  return (
+    <Story start={start}>
+      <Scene id="intro" duration={1800}>
+        Level up
+      </Scene>
+      <Scene id="choose" transition="slide-up">
+        <Choose onChoose={setPerk} />
+      </Scene>
+      <Scene id="result" transition={{ type: "zoom", duration: 600 }}>
+        {perk} unlocked
+      </Scene>
+    </Story>
+  );
+}
+```
+
+- A scene with a `duration` in milliseconds leaves by itself. Without one, it waits for `go()`. It leads to the next declared scene unless you set `next`.
+- `useStory()` returns the current `scene` and the functions `go(id, transition?)`, `next(transition?)`, and `restart()`.
+- `transition` sets how a scene enters: `fade`, `slide-left`, `slide-right`, `slide-up`, `slide-down`, `zoom`, or `none`. Pass an object to set `duration`, `easing`, or your own `enter` and `exit` keyframes. Set a default on `<Story>`.
+- A scene mounts when it enters, so its entrance animations play each time. Keep state that must survive above `<Story>`. Style the change with `[data-scene-phase="enter"]`, `"current"`, or `"exit"`.
+- Set `start` to show one state as its own frame, for example `<Frame id="choose" …><PerkStory start="choose" /></Frame>`.
+
+### Script a timeline
+
+Add `timeline` to a top-level frame to act out the story. Steps run in order.
+
+| Step                                | What it does                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------- |
+| `wait(ms)`                          | Lets time pass                                                                |
+| `click(target, { move })`           | Moves the cursor for `move` milliseconds, 500 by default, then clicks         |
+| `hover(target, { move })`           | Moves the cursor over an element and sends pointer events                     |
+| `press(key)`                        | Presses a key on the focused element, such as `Enter`, `Tab`, or `ArrowRight` |
+| `typeText(target, text, { delay })` | Types into a field with 60 ms between characters by default                   |
+| `mark(name)`                        | Names a moment for Studio and `--at`                                          |
+| `expectText(text)`                  | Fails unless the text is visible now                                          |
+| `expectHidden(text)`                | Fails if the text is visible now                                              |
+
+A target is a CSS selector, or `text=` followed by an element's exact text. Clicking fails if the element is missing, hidden, or covered. `check` plays every timeline and reports the failing step as `TIMELINE_FAILED`. Timelines can last five minutes.
+
+### Export motion
+
+```sh
+npx designkit export --frame game/perks/story --format webm
+npx designkit export --frame game/perks/story --format mp4 --fps 60
+npx designkit export --frame game/perks/story --strip 8
+npx designkit export --frame game/perks/story --at 300
+npx designkit export --frame game/perks/story --at result
+```
+
+| Option       | Preset field | Meaning                                                                                          |
+| ------------ | ------------ | ------------------------------------------------------------------------------------------------ |
+| `--at`       | `at`         | One moment, in milliseconds or as a mark name. Writes `story@300ms.png` or `story@at-result.png` |
+| `--strip`    | `strip`      | 2 to 24 evenly spaced moments in one image. Writes `story@strip.png`                             |
+| `--fps`      | `fps`        | Video frame rate from 1 to 60. The default is 30                                                 |
+| `--duration` | `duration`   | How long to play a video or film strip                                                           |
+
+Without `--duration`, playback lasts as long as the timeline. A frame without a timeline uses its timed scenes or its longest animation. Video is limited to 4096 pixels per edge, rounds odd dimensions down by one pixel, and has no audio. MP4 needs a Chromium build with H.264 encoding, and the command explains when it is missing.
+
+A still without `at` shows the first scene with its finite animations finished and endless ones at rest. [How playback works and its limits](MOTION.md#limits)
+
 ## Author frame history
 
 Use a stable literal ID for every artboard and variant. A top-level frame accepts direct `<Variant>` children. Fragments and arrays can group those declarations.
@@ -106,7 +191,7 @@ import { Frame, Variant } from "@sashaangelm/designkit";
 
 Start a new artboard with an original variant. A frame with one variant can omit `activeVariant`. When revising a frame with ordinary children, wrap the existing artwork in the original variant and add a child. A history requires unique variant IDs, one root, valid parents, and an active ID when there are multiple variants. Add a child of the targeted variant for a revision and siblings for alternatives. The artboard dimensions apply to every variant. Named nested frames belong to the artwork of their enclosing variant.
 
-An unqualified selector such as `field-notes/social/launch` or `field-notes/social/launch/badge` resolves against the active variant. Add `@variant-id` to the artboard segment for an exact selection, for example `field-notes/social/launch@v-a19c/badge`. `list --json` includes `activeVariant`, variant IDs, names, parents, and declarations where available. Its nested-frame list describes the active artwork. `check` renders and validates every variant. Graph discovery, Studio search, and the history layout read the JSX declarations without mounting all artwork.
+An unqualified selector such as `field-notes/social/launch` or `field-notes/social/launch/badge` resolves against the active variant. Add `@variant-id` to the artboard segment for an exact selection, for example `field-notes/social/launch@v-a19c/badge`. `list --json` includes `activeVariant`, variant IDs, names, parents, and declarations where available. With `--nested`, its nested-frame list describes the active artwork. `check` renders and validates every variant. Graph discovery, Studio search, and the history layout read the JSX declarations without mounting all artwork.
 
 Keep shared components, CSS, and assets stable or isolate changes to preserve older appearances. To delete a variant when requested, reparent or remove its descendants and choose another active variant if needed. Studio keeps conversations that were attached to a removed variant available for manual reattachment.
 
@@ -224,7 +309,7 @@ designkit export --dry-run --frame field-notes/social/launch --json
 - `designkit init` adds missing starter files to the current directory and lists the files it kept. A project's existing package manifest and scripts are kept as-is. Install the Designkit tarball in that project if needed, then use its local executable for setup and export.
 - `setup` downloads the Chromium headless shell pinned by the installed Playwright version. Installation can use a cached or mirrored download. Linux may require system libraries for Chromium. [Playwright browser setup](https://playwright.dev/docs/browsers)
 - `doctor` reports the local Node version, platform, architecture, and whether pinned Chromium launches.
-- `list` reports projects, pages, the entry file, artboards, and named nested frames. `check` additionally validates nested export bounds and renders every authored variant. Both launch headless Chromium to inspect rendered layouts and report definition and render errors.
+- `list` reports projects, pages, the entry file, and artboards without rendering them. Add `--nested` to render each active artboard and include its named nested frames. `check` also validates nested export bounds, renders every authored variant, and plays timelines. Both launch headless Chromium.
 - `check --frame project/page/frame[@variant][/nested]` renders one artboard. Omit the variant to check the active artwork. An artboard selector checks all its nested bounds, and a nested selector checks only that crop. Workspace discovery still reports catalog errors.
 - `threads list` reads saved threads, pin coordinates, and replies without launching Chromium. Both open and resolved threads are included. `threads reply` reads up to 1,000 characters from a UTF-8 file and appends a reply labeled **Agent**. It preserves the thread's status.
 - `studio` starts a loopback server and opens the default browser. `--no-open` prints the URL for manual navigation.
@@ -344,6 +429,6 @@ Replace `designs` in the config with `entry` or use the default `designkit.root.
 
 Run only trusted design repositories. Node loads executable TypeScript configuration, and the browser executes design components. The Studio runs on loopback and its export endpoint requires a matching origin and a session token. The headless renderer blocks off-origin network requests inside its browser contexts. Keep source assets local for offline use. Installing the packages and pinned browser requires downloads unless all artifacts are cached or mirrored.
 
-Preview and export use the same render document. Export waits for the React commit, active fonts and image decoding and uses a fixed viewport, locale and timezone. Export disables CSS animations and transitions. Keep time, randomness, asynchronous rendering and side effects out of the artwork for reproducible output. Pixel equality can vary across platforms and browser builds. Studio previews use the visitor's browser, so visual comparisons should use the same pinned Chromium environment.
+Preview and export use the same render document. Export waits for the React commit, active fonts and image decoding and uses a fixed viewport, locale and timezone. Still export finishes CSS animations and transitions. Timed export and playback control time and seed `Math.random`. Keep asynchronous rendering and side effects out of the artwork for reproducible output. Pixel equality can vary across platforms and browser builds. Studio previews use the visitor's browser, so visual comparisons should use the same pinned Chromium environment.
 
 Designkit supports PNG, JPEG and WebP and provides read-only Studio navigation. PDF, true SVG export, video, custom readiness hooks, arbitrary DOM layer inspection and editing in Studio are outside the MVP.

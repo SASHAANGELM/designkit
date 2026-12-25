@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { exportPresetSchema, idSchema } from "./definitions.js";
+import { exportPresetSchema, idSchema, isVideo } from "./definitions.js";
 import type { ExportPreset } from "./definitions.js";
 
 const id = "[a-zA-Z0-9][a-zA-Z0-9_-]*";
@@ -25,6 +25,10 @@ export interface ExportOptions extends Selection {
   scale?: number;
   quality?: number;
   transparent?: boolean;
+  at?: ExportPreset["at"];
+  strip?: number;
+  fps?: number;
+  duration?: number;
   dryRun?: boolean;
   force?: boolean;
   overwrite?: boolean;
@@ -64,21 +68,32 @@ export function resolvePreset(
   options: ExportOptions,
   fallback: ExportPreset,
 ): ExportPreset | undefined {
-  const { format, scale, quality, transparent } = options;
+  const { format, scale, quality, transparent, at, strip, fps, duration } =
+    options;
   if (
     format === undefined &&
     scale === undefined &&
     quality === undefined &&
-    transparent === undefined
+    transparent === undefined &&
+    at === undefined &&
+    strip === undefined &&
+    fps === undefined &&
+    duration === undefined
   )
     return;
   const outputFormat = format ?? fallback.format;
+  const opaque = outputFormat === "jpeg" || isVideo(outputFormat);
+  const inherited =
+    isVideo(outputFormat) === isVideo(fallback.format) ? fallback : undefined;
+  const moment = at === undefined && strip === undefined;
   return exportPresetSchema.parse({
     format: outputFormat,
     scale: scale ?? fallback.scale,
     quality: quality ?? (outputFormat === "png" ? undefined : fallback.quality),
-    transparent:
-      transparent ??
-      (outputFormat === "jpeg" ? undefined : fallback.transparent),
+    transparent: transparent ?? (opaque ? undefined : fallback.transparent),
+    at: moment ? inherited?.at : at,
+    strip: moment ? inherited?.strip : strip,
+    fps: fps ?? inherited?.fps,
+    duration: duration ?? (at === undefined ? inherited?.duration : undefined),
   });
 }

@@ -153,7 +153,9 @@ test("lists and checks the sample, then exports nested and root JPEG/WebP files"
     export default { output: 'exports' };
   `,
   );
-  const list = await invoke("list");
+  const catalog = await invoke("list");
+  expect(JSON.stringify(catalog.report)).not.toContain('"nested"');
+  const list = await invoke("list", "--nested");
   expect(list.code, JSON.stringify(list.report)).toBe(0);
   expect(list.stderr).toContain("Loading sample settings");
   expect(list.report).toMatchObject({

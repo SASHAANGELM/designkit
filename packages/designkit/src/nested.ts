@@ -10,10 +10,10 @@ function checkBounds(element: Element, root: Element, bounds: DOMRect) {
   ) {
     const style = getComputedStyle(ancestor);
     if (
-      style.transform !== "none" ||
-      style.rotate !== "none" ||
-      style.scale !== "none" ||
-      style.translate !== "none" ||
+      !["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(style.transform) ||
+      !["none", "0deg"].includes(style.rotate) ||
+      !["none", "1"].includes(style.scale) ||
+      !["none", "0px"].includes(style.translate) ||
       style.perspective !== "none"
     ) {
       return "Transformed nested frame bounds are unsupported.";

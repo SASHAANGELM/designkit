@@ -15,7 +15,8 @@ An MIT-licensed, local-first, agent-first design-as-code framework. Create visua
 - Free for personal, commercial and organizational use; MIT for original project code. Preserve dependency notices and separately review third-party assets/licenses.
 - No proprietary project format, database, code generation round-trip or UI editing. Standard TSX/CSS files remain editable outside the tool.
 - Studio optional; every core operation works headlessly.
-- English public API, CLI, docs and errors; cross-platform Windows/macOS/Linux target. No video.
+- English public API, CLI, docs and errors; cross-platform Windows/macOS/Linux target.
+- Motion, stories, and video are authored in code and rendered locally. Studio plays and reviews them.
 
 ## Primary flow
 
@@ -38,14 +39,15 @@ An MIT-licensed, local-first, agent-first design-as-code framework. Create visua
 | P06 | Studio                             | Project/page/frame navigation, canvas with automatic arrangement or explicit positions, pan/zoom, frame selection, read-only dimensions/source/export inspector, export selected frame. |
 | P07 | Agent UX                           | JSON list/check/export reports, exit codes, clear errors, generated AGENTS.md, no interactive prompts for routine CLI.                                                                  |
 | P08 | Reproducibility                    | Same render route for preview and export; fixed frame size, ready fonts/images, pinned browser; offline example.                                                                        |
+| P10 | Motion                             | Scenes, transitions, timed and interactive state changes, and a scripted timeline that behaves the same in Studio, check, and video export.                                             |
 | P09 | Distribution                       | npm package and create package, README, license, runnable examples, tests, clean install smoke test.                                                                                    |
 
 ## Scope decisions
 
 - Page is a collection, not an exportable canvas. Top-level Frame is the main artboard. Nested identified frames are selectable/exportable in their original layout context; anonymous nested frames are containers. Default batch exports top-level artboards only (nested frames opt in or explicitly selected).
-- PNG/JPEG/WebP are MVP. PDF is follow-up; true SVG for arbitrary HTML is not promised. Native SVG remains usable in source.
+- PNG/JPEG/WebP are MVP. WebM and MP4 follow [the motion plan](MOTION.md). PDF is follow-up; true SVG for arbitrary HTML is not promised. Native SVG remains usable in source.
 - Studio does not write source or persist design edits. Pan/zoom and selection are view state only.
-- No drag/drop, cloud, authentication, Figma import, MCP, desktop app, animation/video, font marketplace, plugin ecosystem or custom graphics engine.
+- No drag/drop, cloud, authentication, Figma import, MCP, desktop app, visual timeline editor, font marketplace, plugin ecosystem or custom graphics engine.
 
 Standalone Studio is planned separately as a [post-MVP desktop app](DESKTOP.md).
 

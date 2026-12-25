@@ -44,7 +44,7 @@ The starter config uses `src/designkit.root.tsx`. Both the starter and workspace
 
 - A Vite virtual module points to the configured entry file. Validate its canonical path inside the workspace. Discovery preserves JSX order, scopes duplicate IDs to their parent and reports the entry path with diagnostics. Studio reloads the app after workspace source changes.
 - Studio shell uses isolated frame iframes. The route `/render/<project>/<page>/<frame>` mounts the selected artboard. Studio applies scaling outside the render document, and the exporter captures the same route at native viewport dimensions. Headless export starts its own loopback server and closes the server and browser on completion.
-- Shared readiness requires a committed React artboard, ready fonts, and decoded images. Async artwork can call `useRenderReady(false)` to delay capture until it commits with `true` or unmounts. The shared render route reports pending artwork after 10 seconds and surfaces resource errors. Static capture disables animations and transitions. Pin locale, timezone, and browser version where feasible, and document dependencies on time, randomness, or network access. Rendering may vary across operating systems.
+- Shared readiness requires a committed React artboard, ready fonts, and decoded images. Async artwork can call `useRenderReady(false)` to delay capture until it commits with `true` or unmounts. The shared render route reports pending artwork after 10 seconds and surfaces resource errors. Static capture moves finite animations to their end and resets endless ones before measuring nested frames. Pin locale, timezone, and browser version where feasible, and document dependencies on time, randomness, or network access. Rendering may vary across operating systems.
 - Root preview and export viewport equal root dimensions; nested frame captured in same parent context, not detached. Nested screenshot semantics: rectangular visible region, including composited background/overlays as browser renders; reject out-of-root or partially clipped nested bounds in MVP with explanation rather than silently producing wrong size. No support for rotated nested export bounds in MVP.
 
 ## Export pipeline
@@ -53,6 +53,12 @@ Resolve project → discover/validate → resolve selectors and presets → pref
 
 Presets: frame exports array overrides project default; explicit CLI format/scale/quality filters or overrides via a single ad-hoc preset when flags supplied (document exactly; no ambiguous Cartesian products). Explicit selection of nested frame allowed even without presets. Nested with presets included in default batch. `--all` optional alias for default batch. No network during export by default beyond local server; block external HTTP(S) in render browser, allow explicit project opt-in later. User code is trusted executable JS, not sandboxed; network block is not a security boundary for Node/Vite plugins.
 
+## Motion
+
+`/render/<selector>?clock` installs `clock.ts` before React. Page time starts at zero and moves only when the player advances it. Each advance runs due timers and animation frames in order, lets React commit, sets CSS and Web Animations to the same time, and waits for new images, fonts, and video frames. Loading uses real time. `Math.random` is seeded.
+
+`player.ts` performs the frame's timeline on that clock. Studio controls it through the preview iframe. Export and `check` control it through Playwright with reduced motion off. Video export captures one JPEG at quality 100 per frame and encodes it with WebCodecs in a separate page at `/encoder`, using Mediabunny for the container. [Design and limits](MOTION.md)
+
 ## CLI contract
 
 ```
@@ -60,15 +66,16 @@ designkit init
 designkit migrate [directory] [--dry-run | --apply] [--json]
 designkit setup
 designkit studio [--port 4173] [--no-open]
-designkit list [--json]
+designkit list [--nested] [--json]
 designkit check [--frame project/page/frame[@variant][/nested]] [--json]
 designkit export [--project field-notes | --page field-notes/social | --frame field-notes/social/launch]
-  [--format png|jpeg|webp] [--scale 2] [--quality 90] [--force] [--watch] [--json]
+  [--format png|jpeg|webp|webm|mp4] [--scale 2] [--quality 90] [--force]
+  [--at 300|mark] [--strip 8] [--fps 30] [--duration 5s] [--watch] [--json]
 designkit export-status --frame field-notes/social/launch [--json]
 designkit doctor [--json]
 ```
 
-The selection modes are mutually exclusive. Repeat the frame option to select multiple frames. One-shot JSON commands write one versioned object to stdout. Watch mode writes one object per completed run. Progress and human-readable errors go to stderr. Exit 0 success, 1 validation/render/runtime failure, 2 invalid usage. Stable error codes and source file/frame IDs. `list` returns projects, pages and frames with dimensions, source paths, exports; nested discovery can use headless rendering. `check` validates definitions, duplicate IDs and render/resource readiness. `doctor` reports Node/browser availability without modifying project. `setup` provisions matching Chromium and prints OS dependency guidance; no sudo automatically.
+The selection modes are mutually exclusive. Repeat the frame option to select multiple frames. One-shot JSON commands write one versioned object to stdout. Watch mode writes one object per completed run. Progress and human-readable errors go to stderr. Exit 0 success, 1 validation/render/runtime failure, 2 invalid usage. Stable error codes and source file/frame IDs. `list` returns projects, pages and frames with dimensions, source paths, exports; `list --nested` renders every frame to find nested frames. `check` validates definitions, duplicate IDs and render/resource readiness, and plays each declared timeline. `doctor` reports Node/browser availability without modifying project. `setup` provisions matching Chromium and prints OS dependency guidance; no sudo automatically.
 
 ## Studio scope
 

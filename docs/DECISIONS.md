@@ -390,3 +390,14 @@ Before public release, choose and verify distinct registry names, confirm the co
 - Run the tag-triggered npm publish job on `ubuntu-latest`. Release preparation no longer launches Chromium, so the job can use Ubuntu without the browser sandbox setup from the former integration matrix.
 - `actionlint` 1.7.12 passed on the publish workflow. In an Ubuntu 24.04 arm64 container with Node 24.23.0 and pnpm 12.14.0, ran `node scripts/set-release-version.mjs v9.8.7`, `pnpm install --frozen-lockfile`, `pnpm release:prepare`, and `pnpm typecheck`. Preparation passed lint, all 49 unit tests, the build, and the CLI version check. Verified the names and versions in both npm archives. The hosted tag run and npm authentication remain unverified.
 - On macOS, `VITEST_MAX_WORKERS=1 pnpm test` passed all 106 tests. Ran the built CLI with `export --frame field-notes/social/launch --scale 2` in a temporary copy of the example. Verified and visually inspected the 2160 × 2160 PNG.
+
+## Motion, stories, and video (2026-12-25)
+
+- The owner lifted the "No video" constraint and asked for animated, interactive stories with video export. Motion stays in source code. Studio plays it and still does not write source.
+- Still exports finish finite animations instead of removing them. The old injected `animation: none` showed elements that should have faded out. This changes existing images that relied on motion being removed. Nested frames are measured after animations settle, and identity transforms are accepted.
+- `list` reads the catalog only. On a workspace with 339 frames and 11 nested frames, reading the catalog took 0.7 seconds, and the previous command took 85. `list --nested` keeps the former JSON. Plain `list` no longer notices artwork that fails to render, so use `check` for that.
+- A small in-page clock replaces Playwright's `page.clock`, because Studio previews run in an ordinary browser. Writing it avoided a new dependency.
+- Timeline input is simulated in the page instead of sent by Playwright, so Studio, `check`, and export run the same code. The cost is that CSS `:hover` and native browser controls do not respond.
+- Video uses Chromium's WebCodecs with Mediabunny 1.66.8 (MPL-2.0, unmodified). Playwright's FFmpeg cannot read PNG and is absent from the desktop app. Capturing JPEG at quality 100 took 15 ms per frame against 107 ms for PNG on the story example.
+- On macOS arm64, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` passed (116 tests). Exported the 9.5 second story example at 1280 × 720 as WebM in about 10 seconds, as MP4 at 60 fps, and as a film strip, and inspected the strip. Drove playback, marks, and free interaction in Studio. Motion 15.0.3 and GSAP 3.15.1 followed the clock in a separate workspace and produced identical strips twice.
+- Not verified: Linux, Windows, the packaged desktop app, SVG SMIL, WebGL, and videos longer than ten seconds.

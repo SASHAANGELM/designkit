@@ -48,13 +48,14 @@ export async function createContext(
   origin: string,
   viewport: { width: number; height: number },
   scale = 1,
+  reducedMotion: "reduce" | "no-preference" = "reduce",
 ) {
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: scale,
     locale: "en-US",
     timezoneId: "UTC",
-    reducedMotion: "reduce",
+    reducedMotion,
     serviceWorkers: "block",
   });
   try {
@@ -114,24 +115,18 @@ export async function readState(context: BrowserContext, url: string) {
   const page = await context.newPage();
   const { errors, settle } = watchResources(page);
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
-  try {
-    await page.waitForFunction(
-      () =>
-        window.designkitRender?.status !== undefined &&
-        window.designkitRender.status !== "loading",
-      undefined,
-      { timeout: 15_000 },
-    );
-  } catch (error) {
-    throw new Error(
-      errors.join("\n") ||
-        `Render did not become ready within 15 seconds: ${new URL(url).pathname}`,
-      { cause: error },
-    );
+  // Poll from Node because a controlled clock freezes the page's own timers.
+  let state: RenderState | undefined;
+  const deadline = Date.now() + 15_000;
+  while (!state || state.status === "loading") {
+    if (Date.now() >= deadline)
+      throw new Error(
+        errors.join("\n") ||
+          `Render did not become ready within 15 seconds: ${new URL(url).pathname}`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    state = await page.evaluate(() => window.designkitRender);
   }
-  const state = (await page.evaluate(
-    () => window.designkitRender,
-  )) as RenderState;
   if (state.status === "error") throw new Error(state.error);
   if (!state.registry) await settle();
   return { page, state, errors };

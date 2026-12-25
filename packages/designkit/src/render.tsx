@@ -1,3 +1,5 @@
+// The clock must replace page timers before React loads.
+import { realTime } from "./clock.js";
 import { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import loadEntry, { source } from "virtual:designkit-registry";
@@ -6,6 +8,7 @@ import type { CatalogEntry } from "./catalog.js";
 import type { FrameGroup, FrameRelationship } from "./definitions.js";
 import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
 import { inspectNested } from "./nested.js";
+import { createPlayer } from "./player.js";
 import { RenderReadinessContext } from "./render-readiness.js";
 import type {
   FrameInfo,
@@ -32,8 +35,25 @@ function fail(error: unknown) {
     : { status: "error", error: message };
 }
 
-const nextPaint = () =>
-  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+/** Leaves finite motion at its end and endless motion at its resting style. */
+async function finishAnimations() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const running = document
+      .getAnimations()
+      .filter(({ playState }) => playState === "running");
+    if (!running.length) return;
+    for (const animation of running) {
+      try {
+        animation.finish();
+      } catch {
+        animation.cancel();
+      }
+    }
+    // Completion events can start more motion after React commits.
+    await realTime.paint();
+    await realTime.paint();
+  }
+}
 
 function Readiness({
   selector,
@@ -52,14 +72,18 @@ function Readiness({
             : `Unknown frame: ${selector}`,
         );
       }
-      await nextPaint();
-      const deadline = performance.now() + 10_000;
+      const clock = window.designkitClock;
+      await clock?.settle();
+      await realTime.paint();
+      const deadline = realTime.now() + 10_000;
       while (pending.size) {
-        if (performance.now() >= deadline)
+        if (realTime.now() >= deadline)
           throw new Error(
             `Artwork did not become ready within 10 seconds: ${selector}`,
           );
-        await nextPaint();
+        await realTime.paint();
+        // Artwork can prepare itself with timers.
+        await clock?.advanceTo(clock.now + 1000 / 60);
       }
       await document.fonts.ready;
       for (const font of document.fonts) {
@@ -80,10 +104,21 @@ function Readiness({
           }
         }),
       );
-      await nextPaint();
+      if (new URLSearchParams(location.search).has("static"))
+        await finishAnimations();
+      await realTime.paint();
       if (window.designkitRender?.status === "loading") {
-        const nested = inspectNested(roots[0]);
-        window.designkitRender = { status: "ready", nested };
+        const inspect = () => {
+          window.designkitRender = {
+            status: "ready",
+            nested: inspectNested(roots[0]),
+          };
+        };
+        if (clock) {
+          await clock.settle();
+          window.designkitPlayer = createPlayer(clock, roots[0], inspect);
+        }
+        inspect();
       }
     }
     void ready().catch(fail);
@@ -317,8 +352,7 @@ async function main() {
   }
   if (new URLSearchParams(location.search).has("static")) {
     const style = document.createElement("style");
-    style.textContent =
-      "*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}";
+    style.textContent = "*,*::before,*::after{scroll-behavior:auto!important}";
     document.head.append(style);
   }
   const pending = new Set<object>();

@@ -20,8 +20,17 @@ import {
   validateSelection,
 } from "./selection.js";
 import type { ExportOptions } from "./selection.js";
+import {
+  captureStrip,
+  stripLayout,
+  captureVideo,
+  openPlayer,
+  videoSize,
+} from "./motion.js";
 import { startServer } from "./server.js";
 import { loadProject } from "./project.js";
+import { isVideo } from "./definitions.js";
+import type { ExportPreset } from "./definitions.js";
 import type {
   Diagnostic,
   NestedInfo,
@@ -132,14 +141,15 @@ export function renderUrl(
   origin: string,
   page: Pick<PageInfo, "projectId" | "id">,
   frame: Pick<RootInfo, "id">,
-  capture = false,
+  capture: boolean | "clock" = false,
   variant?: string,
 ) {
   const url = new URL(
     `/render/${page.projectId}/${page.id}/${frame.id}${variant ? `@${variant}` : ""}`,
     origin,
   );
-  if (capture) url.searchParams.set("static", "1");
+  if (capture)
+    url.searchParams.set(capture === "clock" ? "clock" : "static", "1");
   return url.href;
 }
 
@@ -183,6 +193,7 @@ async function withFrame<T>(
   },
   scale: number,
   run: (frame: Awaited<ReturnType<typeof readState>>) => Promise<T>,
+  timed = false,
 ) {
   checkArea(target.root, scale);
   const context = await createContext(
@@ -190,11 +201,18 @@ async function withFrame<T>(
     runtime.origin,
     target.root,
     scale,
+    timed ? "no-preference" : "reduce",
   );
   try {
     const frame = await readState(
       context,
-      renderUrl(runtime.origin, target.page, target.root, true, target.variant),
+      renderUrl(
+        runtime.origin,
+        target.page,
+        target.root,
+        timed ? "clock" : true,
+        target.variant,
+      ),
     );
     if (frame.errors.length) throw new Error(frame.errors.join("\n"));
     const result = await run(frame);
@@ -236,9 +254,11 @@ export function inspectProject(
   project: string,
   check = false,
   selector?: string,
+  nested = true,
 ): Promise<RegistryReport> {
   return withRuntime(project, async (runtime) => {
     const report = await registry(runtime);
+    if (!check && !nested) return report;
     const selection = selector ? { frame: [selector] } : {};
     const frames = selectedArtboards(report.projects, selection, report.errors);
     const inspections =
@@ -252,6 +272,7 @@ export function inspectProject(
               })) ?? [frame],
           )
         : frames;
+    const timelines: Artboard[] = [];
     for (const { frame, error } of await inspect(runtime, inspections)) {
       if (error) {
         report.errors.push(selector ? { ...error, selector } : error);
@@ -260,6 +281,7 @@ export function inspectProject(
       if (frame.variant === frame.root.activeVariant)
         frame.root.nested = frame.nestedFrames;
       if (!check) continue;
+      if (frame.root.timeline) timelines.push(frame);
       const nestedFrames = selector
         ? selectTargets(frame, selection, report.errors).flatMap(
             ({ nested }) => (nested ? [nested] : (frame.nestedFrames ?? [])),
@@ -277,6 +299,27 @@ export function inspectProject(
         }
       }
     }
+    const failures = await mapConcurrent(
+      timelines,
+      runtime.config.concurrency,
+      async (frame) => {
+        try {
+          await withFrame(
+            runtime,
+            frame,
+            1,
+            async ({ page }) => {
+              const player = await openPlayer(page);
+              await player.seek(player.duration);
+            },
+            true,
+          );
+        } catch (error) {
+          return diagnostic("TIMELINE_FAILED", error, frame);
+        }
+      },
+    );
+    report.errors.push(...failures.filter((error) => error !== undefined));
     return report;
   });
 }
@@ -414,6 +457,12 @@ function planJobs(
         },
         preset,
       };
+      if (nested && (preset.strip || isVideo(preset.format))) {
+        const message = "Export the artboard for video and film strips.";
+        errors.push(diagnostic("UNSUPPORTED_EXPORT", message, target));
+        blocked?.push(planEntry(job, name, "blocked", message));
+        continue;
+      }
       if (nested?.exportError) {
         errors.push(diagnostic("NESTED_BOUNDS", nested.exportError, target));
         blocked?.push(planEntry(job, name, "blocked", nested.exportError));
@@ -472,14 +521,15 @@ function planEntry(
 ): PlannedExport {
   const { selector, variant, preset } = job;
   const { scale, format } = preset;
-  const { width, height } = cropDimensions(
-    {
-      width: Math.round(job.width * scale),
-      height: Math.round(job.height * scale),
-    },
-    scale,
-    bounds,
-  );
+  const size = {
+    width: Math.round(job.width * scale),
+    height: Math.round(job.height * scale),
+  };
+  const { width, height } = isVideo(format)
+    ? videoSize(size)
+    : preset.strip
+      ? stripLayout(size, preset.strip)
+      : cropDimensions(size, scale, bounds);
   return {
     selector,
     variant,
@@ -491,6 +541,10 @@ function planEntry(
     status,
     error,
   };
+}
+
+function isTimed({ format, at, strip }: ExportPreset) {
+  return isVideo(format) || at !== undefined || strip !== undefined;
 }
 
 async function withJob<T>(
@@ -507,15 +561,32 @@ async function withJob<T>(
     page: { projectId: project, id: page },
     root: { id: frame, width: job.width, height: job.height },
   };
-  return withFrame(runtime, target, job.preset.scale, async (render) => {
-    const bounds = nested
-      ? render.state.nested?.find(({ id }) => id === nested)
-      : undefined;
-    if (nested && !bounds)
-      throw new Error("Nested frame disappeared at capture scale.");
-    if (bounds?.exportError) throw new Error(bounds.exportError);
-    return run(render, bounds);
-  });
+  const { at } = job.preset;
+  return withFrame(
+    runtime,
+    target,
+    job.preset.scale,
+    async (render) => {
+      if (at !== undefined) {
+        await (await openPlayer(render.page)).seek(at);
+        render.state = (await render.page.evaluate(
+          () => window.designkitRender,
+        ))!;
+      }
+      const bounds = nested
+        ? render.state.nested?.find(({ id }) => id === nested)
+        : undefined;
+      if (nested && !bounds)
+        throw new Error(
+          at === undefined
+            ? "Nested frame disappeared at capture scale."
+            : "Nested frame is not present at this moment.",
+        );
+      if (bounds?.exportError) throw new Error(bounds.exportError);
+      return run(render, bounds);
+    },
+    isTimed(job.preset),
+  );
 }
 
 async function capture(runtime: Runtime, job: Job) {
@@ -526,11 +597,15 @@ async function capture(runtime: Runtime, job: Job) {
     transparent = format !== "jpeg",
   } = job.preset;
   return withJob(runtime, job, async ({ page }, bounds) => {
-    const png = await page.screenshot({
-      omitBackground: transparent,
-      animations: "disabled",
-      timeout: 15_000,
-    });
+    if (isVideo(format))
+      return captureVideo(runtime.browser, runtime.origin, page, job);
+    const png = job.preset.strip
+      ? await captureStrip(page, job)
+      : await page.screenshot({
+          omitBackground: transparent,
+          animations: isTimed(job.preset) ? "allow" : "disabled",
+          timeout: 15_000,
+        });
     const pipeline = sharp(png);
     const metadata = await pipeline.metadata();
     const crop = cropDimensions(metadata, scale, bounds);
@@ -591,6 +666,11 @@ export async function exportProject(
       const name = exportFilename(settings, selector, preset);
       try {
         checkArea(job, preset.scale);
+        if (isVideo(preset.format))
+          videoSize({
+            width: Math.round(job.width * preset.scale),
+            height: Math.round(job.height * preset.scale),
+          });
         const absolute = await outputPath(root, name, true, false);
         const cached = manifest.files[name];
         const tracked =

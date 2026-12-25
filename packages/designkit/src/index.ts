@@ -23,6 +23,26 @@ export type {
   StackProps,
 } from "./primitives.js";
 export type { ProjectConfig } from "./project.js";
+export {
+  click,
+  expectHidden,
+  expectText,
+  hover,
+  mark,
+  press,
+  typeText,
+  wait,
+} from "./timeline.js";
+export type { TimelineStep } from "./timeline.js";
+export { Scene, Story, useStory } from "./story.js";
+export type {
+  SceneProps,
+  SceneTransition,
+  StoryControls,
+  StoryProps,
+  TransitionName,
+  TransitionOptions,
+} from "./story.js";
 export { useRenderReady } from "./render-readiness.js";
 export { Variant } from "./variants.js";
 export type { VariantProps } from "./variants.js";

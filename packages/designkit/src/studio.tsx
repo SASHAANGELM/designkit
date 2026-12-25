@@ -40,6 +40,8 @@ import {
   saveTemporaryView,
 } from "./studio-desktop-state.js";
 import type { FeedbackDraft } from "./studio-desktop-state.js";
+import { exportFormatSchema, isVideo } from "./definitions.js";
+import { FramePlayer, savedPlayer, savePlayer } from "./studio-player.js";
 import { gridPlacements } from "./studio-flow-layout.js";
 import type { Bounds, Placement } from "./studio-flow-layout.js";
 import {
@@ -438,6 +440,11 @@ function Preview({
           onClick={onSelect}
         >
           {frame.name} · {scaledDimensions(frame.width, frame.height)}
+          {frame.timeline && (
+            <span className="ms-2">
+              ▶ {(frame.timeline.duration / 1000).toFixed(1)} s
+            </span>
+          )}
           {frame.variants && (
             <span className="dk-variant-count ms-2">
               {frame.variants.length}{" "}
@@ -829,7 +836,7 @@ function Inspector({
                   ? selected.exports
                       .map(
                         (preset) =>
-                          `${preset.format.toUpperCase()} ${preset.scale}×`,
+                          `${preset.format.toUpperCase()} ${preset.scale}×${preset.at === undefined ? "" : ` at ${preset.at}${typeof preset.at === "number" ? " ms" : ""}`}${preset.strip ? ` strip of ${preset.strip}` : ""}`,
                       )
                       .join(", ")
                   : "Project default"}
@@ -860,20 +867,18 @@ function Inspector({
             <NativeSelect
               value={format}
               onChange={(event) => {
-                const value = event.target.value;
-                if (
-                  value === "" ||
-                  value === "png" ||
-                  value === "jpeg" ||
-                  value === "webp"
-                )
-                  setFormat(value);
+                const { value } = event.target;
+                const parsed = exportFormatSchema.safeParse(value);
+                setFormat(parsed.success ? parsed.data : "");
+                if (isVideo(value)) setScale("1");
               }}
             >
               <option value="">Presets</option>
               <option value="png">PNG</option>
               <option value="jpeg">JPEG</option>
               <option value="webp">WebP</option>
+              <option value="webm">WebM video</option>
+              <option value="mp4">MP4 video</option>
             </NativeSelect>
           </label>
           <label>
@@ -1145,6 +1150,20 @@ function Studio() {
           .filter((item) => item !== undefined)
       : [];
   const comparing = compareCards.length === 2;
+  const playable =
+    !overview && active && activeKey && !comparing
+      ? historyView
+        ? defaultCard && `${activeKey}@${defaultCard.id}`
+        : focused || pageSelection.length === 1
+          ? activeKey
+          : undefined
+      : undefined;
+  const [playing, setPlaying] = useState(savedPlayer);
+  const changePlayer = (selector: string | undefined) => {
+    savePlayer(selector);
+    setPlaying(selector);
+    if (!selector) canvas.current?.focus({ preventScroll: true });
+  };
   const graphBounds = historyView
     ? comparing && active
       ? {
@@ -2764,8 +2783,29 @@ function Studio() {
                   )}
                 </>
               )}
+              {playable && (
+                <Button
+                  variant="outline"
+                  className="dk-history-action"
+                  disabled={placingThread || Boolean(threadDraft)}
+                  aria-pressed={playing === playable}
+                  onClick={() =>
+                    changePlayer(playing === playable ? undefined : playable)
+                  }
+                >
+                  <Icon name="play" /> Play
+                </Button>
+              )}
             </div>
             <div className="dk-canvas-viewport">
+              {active && playable && playing === playable && (
+                <FramePlayer
+                  key={playable}
+                  frame={active.frame}
+                  selector={playable}
+                  onClose={() => changePlayer(undefined)}
+                />
+              )}
               {registryErrors}
               <div
                 className="group/canvas studio-canvas-grid relative size-full min-h-0 min-w-0 cursor-grab touch-none overflow-hidden overscroll-contain select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-studio-accent data-dragging:cursor-grabbing data-focused:bg-studio-canvas-focused data-focused:bg-none"

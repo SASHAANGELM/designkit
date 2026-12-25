@@ -13,7 +13,7 @@ import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 import { annotationDirectories } from "./thread-types.js";
 import { frameSelectorSchema, splitFrameSelector } from "./selection.js";
-import { exportPresetSchema, idSchema } from "./definitions.js";
+import { exportPresetSchema, idSchema, isVideo } from "./definitions.js";
 import type { ExportPreset } from "./definitions.js";
 import { isInside, outputPath, writeOutput } from "./output.js";
 import type { LoadedProject } from "./project.js";
@@ -95,7 +95,11 @@ export function exportFilename(
   selector: string,
   preset: ExportPreset,
 ) {
-  const suffix = preset.scale === 1 ? "" : `@${preset.scale}x`;
+  const { at, strip } = preset;
+  const suffix =
+    (preset.scale === 1 ? "" : `@${preset.scale}x`) +
+    (typeof at === "number" ? `@${at}ms` : at ? `@at-${at}` : "") +
+    (strip ? "@strip" : "");
   return portablePath(
     exportStem(config.output, selector) + suffix + "." + preset.format,
   );
@@ -106,12 +110,20 @@ export function presetKey({
   scale,
   quality,
   transparent,
+  at,
+  strip,
+  fps,
+  duration,
 }: ExportPreset) {
+  const motion = { at, strip, fps, duration };
   return JSON.stringify([
     format,
     scale,
     quality ?? 95,
-    transparent ?? format !== "jpeg",
+    transparent ?? !(format === "jpeg" || isVideo(format)),
+    ...(Object.values(motion).some((value) => value !== undefined)
+      ? [motion]
+      : []),
   ]);
 }
 
@@ -330,7 +342,7 @@ async function readFrameExportStatus(
       (entry) =>
         entry.isFile() &&
         entry.name.startsWith(prefix) &&
-        /^(?:@\d+(?:\.\d+)?x)?\.(?:png|jpeg|webp)$/.test(
+        /^(?:@\d+(?:\.\d+)?x)?(?:@\d+ms|@at-[\w-]+|@strip)?\.(?:png|jpeg|webp|webm|mp4)$/.test(
           entry.name.slice(prefix.length),
         ),
     )

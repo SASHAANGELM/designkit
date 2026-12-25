@@ -14,6 +14,7 @@ import {
   listThreads,
   saveThread,
 } from "./threads.js";
+import { exportFormatSchema } from "./definitions.js";
 import { readExportStatus } from "./export-metadata.js";
 import { exportProject } from "./exporter.js";
 import { outputPath } from "./output.js";
@@ -41,7 +42,7 @@ const exportInput = z
     project: z.string().min(1).max(512).optional(),
     page: z.string().min(3).max(512).optional(),
     all: z.literal(true).optional(),
-    format: z.enum(["png", "jpeg", "webp"]).optional(),
+    format: exportFormatSchema.optional(),
     scale: z.number().positive().max(8).optional(),
     quality: z.number().int().min(1).max(100).optional(),
     transparent: z.boolean().optional(),

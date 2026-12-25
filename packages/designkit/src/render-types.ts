@@ -3,6 +3,7 @@ import type {
   FrameGroup,
   FrameRelationship,
 } from "./definitions.js";
+import type { TimelineInfo } from "./timeline.js";
 
 export interface FrameSource {
   file: string;
@@ -38,6 +39,7 @@ export interface RootInfo extends FrameInfo {
   nested?: NestedInfo[];
   activeVariant?: string;
   variants?: VariantInfo[];
+  timeline?: TimelineInfo;
 }
 
 export interface PageInfo {

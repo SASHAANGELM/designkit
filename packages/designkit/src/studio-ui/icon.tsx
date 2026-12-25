@@ -25,9 +25,13 @@ type IconName =
   | "grid"
   | "leadsFrom"
   | "leadsTo"
-  | "sibling";
+  | "sibling"
+  | "play"
+  | "pause";
 
 const icons: Record<IconName, ReactNode> = {
+  play: <path d="M6 4v12l10-6z" fill="currentColor" />,
+  pause: <path d="M7 4v12M13 4v12" strokeWidth="2.5" />,
   flow: <path d="M2 8h4v4H2zM14 3h4v4h-4zM14 13h4v4h-4zM6 10h4m4-5h-4v10h4" />,
   grid: <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />,
   leadsTo: <path d="M3 10h14m-5-4 5 4-5 4" />,
